@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.0](https://github.com/avalon-app/core/compare/v2.1.0...v2.2.0) (2026-12-16)
+
+
+### Features
+
+* record quest cards by kind and add the first Big Box characters ([1965061](https://github.com/avalon-app/core/commit/196506166a133786927a2fb035eaa0fc4b2ba63a))
+* record quest cards by kind and add the first Big Box characters ([a026073](https://github.com/avalon-app/core/commit/a026073d232c735b4dbba70d2ee84baaa7bbe6d3))
+
 ## [2.1.0](https://github.com/avalon-app/core/compare/v2.0.0...v2.1.0) (2026-10-16)
 
 

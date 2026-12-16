@@ -1,10 +1,12 @@
+import { isQuestCardKind, QUEST_CARDS, QuestCardKind, sortQuestCards, switchQuestCard, tallyQuestCards } from './card';
 import { AvalonError } from './error';
 import {
-    afterQuestResolved, assertSeat, assertState, beginNextQuest, canAssassinate, cloneState, DraftState, endGame, isSeat,
+    afterQuestResolved, assertSeat, beginNextQuest, canAssassinate, cloneState, DraftState, endGame, isSeat,
     isTeamProposalLimitReached, nextSeat, startTeamBuilding
 } from './internal';
-import { getAlignment, getAssassinSeat, getCurrentQuestIndex } from './selectors';
+import { getAlignment, getAssassinSeat, getCurrentQuestIndex, getPlayableCardsOnQuest } from './selectors';
 import { GameAction, GameState, Stage } from './types';
+import { upgradeState } from './upgrade';
 
 type ActionOf<T extends GameAction["type"]> = Extract<GameAction, { type: T }>
 
@@ -95,19 +97,40 @@ const voteTeam = (draft: DraftState, action: ActionOf<"voteTeam">) => {
     }
 }
 
+/** The card a `playQuestCard` plays: `card`, or the 2.x `success` boolean. */
+const readQuestCard = (action: ActionOf<"playQuestCard">): QuestCardKind => {
+    const { player, card, success } = action
+    if (card === undefined) {
+        expectBoolean(success, { player, success })
+        return success ? "success" : "fail"
+    }
+    if (!isQuestCardKind(card)) {
+        throw new AvalonError("INVALID_QUEST_CARD", "Unknown quest card", { player, card })
+    }
+    const agrees = typeof success === "boolean" && QUEST_CARDS[card].counts === (success ? "success" : "fail")
+    if (success !== undefined && !agrees) {
+        throw new AvalonError("INVALID_QUEST_CARD", "card and success disagree", { player, card, success })
+    }
+    return card
+}
+
 const playQuestCard = (draft: DraftState, action: ActionOf<"playQuestCard">) => {
     expectStage(draft, action, ["quest"])
     const { questIndex, quest, team } = currentQuestAndTeam(draft)
     expectActor(draft, action, team.members)
-    expectBoolean(action.success, { player: action.player, success: action.success })
+    const card = readQuestCard(action)
     const pendingCards = quest.pendingCards ?? []
-    if (pendingCards.some(card => card.player === action.player)) {
+    if (pendingCards.some(played => played.player === action.player)) {
         throw new AvalonError("ALREADY_ACTED", `Player ${action.player} has already played a card`, { action: action.type, player: action.player })
     }
-    if (!action.success && getAlignment(draft, action.player) === "good") {
-        throw new AvalonError("GOOD_MUST_SUCCEED", "Good players must play success cards", { player: action.player })
+    const playable = getPlayableCardsOnQuest(draft, action.player, questIndex)
+    if (!playable.includes(card)) {
+        if (card === "fail" && getAlignment(draft, action.player) === "good") {
+            throw new AvalonError("GOOD_MUST_SUCCEED", "Good players must play success cards", { player: action.player })
+        }
+        throw new AvalonError("CARD_NOT_PLAYABLE", `Player ${action.player} cannot play ${card} on this quest`, { player: action.player, card, playable })
     }
-    pendingCards.push({ player: action.player, success: action.success })
+    pendingCards.push({ player: action.player, card })
     quest.pendingCards = pendingCards
     if (pendingCards.length < team.members.length) {
         return
@@ -143,21 +166,27 @@ const useExcalibur = (draft: DraftState, action: ActionOf<"useExcalibur">) => {
     resolveQuest(draft, questIndex, target)
 }
 
+/**
+ * Resolves a quest once every card is in, in this order:
+ *
+ * 1. Excalibur switches the target's card.
+ * 2. Count the cards that count as fails against `failsRequired`; an odd number of magic cards reverses the result.
+ * 3. `afterQuestResolved`: the revealer, then three wins or losses, recruitment, assassination, Lady of the Lake.
+ */
 const resolveQuest = (draft: DraftState, questIndex: number, excaliburTarget: number | null) => {
     const quest = draft.quests[questIndex]
     const played = quest.pendingCards ?? []
-    const cards = played.map(card => card.player === excaliburTarget ? !card.success : card.success)
+    const cards = played.map(({ player, card }) => player === excaliburTarget ? switchQuestCard(card) : card)
     const targetCard = played.find(card => card.player === excaliburTarget)
-    const failCount = cards.filter(card => !card).length
-    const success = failCount < quest.failsRequired
+    const { success, failCount } = tallyQuestCards(cards, quest.failsRequired)
 
     quest.status = success ? "succeeded" : "failed"
     quest.result = {
         success,
         failCount,
-        // Successes first: the stored cards must not reveal who played what.
-        cards: cards.sort((a, b) => Number(b) - Number(a)),
-        ...(targetCard ? { excalibur: { target: targetCard.player, originalCard: targetCard.success } } : {}),
+        // In a fixed order: the stored cards must not reveal who played what.
+        cards: sortQuestCards(cards),
+        ...(targetCard ? { excalibur: { target: targetCard.player, originalCard: targetCard.card } } : {}),
     }
     delete quest.pendingCards
     delete quest.pendingExcaliburTarget
@@ -182,6 +211,18 @@ const useLadyOfTheLake = (draft: DraftState, action: ActionOf<"useLadyOfTheLake"
     beginNextQuest(draft, afterQuest + 1)
 }
 
+const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
+    expectStage(draft, action, ["recruitment"])
+    const assassin = getAssassinSeat(draft) as number
+    expectActor(draft, action, [assassin])
+    const { target } = action
+    if (!isSeat(draft, target) || target === assassin) {
+        throw new AvalonError("INVALID_RECRUITMENT_TARGET", "The assassin must name another valid seat", { target, assassin })
+    }
+    draft.recruitment = { assassin, target, recruited: draft.characters[target] === "untrustworthyServant" }
+    draft.stage = "assassination"
+}
+
 const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
     const allowedStages: Stage[] = draft.rule.allowEarlyAssassination
         ? ["teamBuilding", "teamVote", "quest", "excalibur", "ladyOfTheLake", "assassination"]
@@ -203,20 +244,20 @@ const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
 
 /**
  * Applies a player's move and returns the next state. The given state is never modified; when the move is illegal
- * an `AvalonError` is thrown and nothing changes.
+ * an `AvalonError` is thrown and nothing changes. A version 2 state (2.0, 2.1) is accepted and comes back upgraded.
  *
  * @throws {AvalonError} `INVALID_STATE`, `UNKNOWN_ACTION`, `INVALID_STAGE`, `INVALID_PLAYER`, `PLAYER_CANNOT_ACT`,
  * `ALREADY_ACTED` or a move-specific code.
  */
 export const applyAction = (state: GameState, action: GameAction): GameState => {
-    assertState(state)
-    const draft = cloneState(state)
+    const draft = cloneState(upgradeState(state))
     switch (action?.type) {
         case "proposeTeam": proposeTeam(draft, action); break
         case "voteTeam": voteTeam(draft, action); break
         case "playQuestCard": playQuestCard(draft, action); break
         case "useExcalibur": useExcalibur(draft, action); break
         case "useLadyOfTheLake": useLadyOfTheLake(draft, action); break
+        case "recruit": recruit(draft, action); break
         case "assassinate": assassinate(draft, action); break
         default:
             throw new AvalonError("UNKNOWN_ACTION", "Unknown action type", { type: (action as { type?: unknown } | undefined)?.type })

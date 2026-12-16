@@ -53,6 +53,16 @@ describe("getPlayerView: what each character knows", () => {
 })
 
 describe("getPlayerView: hidden game information", () => {
+    it("shows each team member the cards they may play, until they play", () => {
+        let state = voteAll(propose(seven(), [0, 4]), true)
+        expect(getPlayerView(state, 0).playableCards).toEqual(["success"])
+        expect(getPlayerView(state, 4).playableCards).toEqual(["success", "fail"])
+        expect(getPlayerView(state, 1).playableCards).toBeUndefined()
+        expect(getPlayerView(state).playableCards).toBeUndefined()
+        state = applyAction(state, { type: "playQuestCard", player: 4, card: "fail" })
+        expect(getPlayerView(state, 4).playableCards).toBeUndefined()
+    })
+
     it("shows who has voted, and the votes only once everyone has", () => {
         let state = propose(seven(), [0, 1])
         state = applyAction(state, { type: "voteTeam", player: 2, approve: false })
@@ -72,7 +82,7 @@ describe("getPlayerView: hidden game information", () => {
         expect(during.quests[0].result).toBeUndefined()
 
         state = applyAction(state, { type: "playQuestCard", player: 0, success: true })
-        expect(getPlayerView(state, 0).quests[0]).toMatchObject({ status: "failed", result: { cards: [true, false], failCount: 1 } })
+        expect(getPlayerView(state, 0).quests[0]).toMatchObject({ status: "failed", result: { cards: ["success", "fail"], failCount: 1 } })
         expect(getPlayerView(state, 0).quests[0].playedBy).toBeUndefined()
     })
 
@@ -80,7 +90,7 @@ describe("getPlayerView: hidden game information", () => {
         let state = voteAll(propose(seven({ excalibur: true }), [1, 4], 4), true)
         state = playCards(state, [])
         state = applyAction(state, { type: "useExcalibur", player: 4, target: 1 })
-        expect(getPlayerView(state, 4).quests[0].result!.excalibur).toEqual({ target: 1, originalCard: true })
+        expect(getPlayerView(state, 4).quests[0].result!.excalibur).toEqual({ target: 1, originalCard: "success" })
         expect(getPlayerView(state, 1).quests[0].result!.excalibur).toEqual({ target: 1 })
         expect(getPlayerView(state).quests[0].result!.excalibur).toEqual({ target: 1 })
     })

@@ -1,6 +1,7 @@
+import { QUEST_CARDS, QuestCardKind } from './card';
 import { Alignment, CHARACTERS, CharacterKey, isLancelot } from './character';
 import { assertSeat } from './internal';
-import { GameState, PendingAction, Quest, Team } from './types';
+import { GameState, PendingAction, Quest, QuestResult, Team } from './types';
 
 /**
  * Index of the quest being played, or -1 between quests (Lady of the Lake), during the assassination or after the game.
@@ -47,7 +48,7 @@ export const areLancelotsSwitched = (state: GameState): boolean => {
 }
 
 /**
- * The current alignment of a seat, taking Lancelot switches into account.
+ * The current alignment of a seat, taking Lancelot switches and a recruited untrustworthy servant into account.
  *
  * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
  */
@@ -57,6 +58,9 @@ export const getAlignment = (state: GameState, seat: number): Alignment => {
     const alignment = CHARACTERS[character].alignment
     if (isLancelot(character) && areLancelotsSwitched(state)) {
         return alignment === "good" ? "evil" : "good"
+    }
+    if (state.recruitment?.recruited && state.recruitment.target === seat) {
+        return "evil"
     }
     return alignment
 }
@@ -69,11 +73,69 @@ export const getSeatsOf = (state: GameState, character: CharacterKey): number[] 
 }
 
 /**
- * The seat of the assassin, if the assassin character is in play.
+ * The seat that assassinates: the assassin character's seat, or the untrustworthy servant's once the assassin has
+ * recruited him. Undefined when the assassin character is not in play.
  */
 export const getAssassinSeat = (state: GameState): number | undefined => {
+    if (state.recruitment?.recruited) {
+        return state.recruitment.target
+    }
     const seat = state.characters.indexOf(state.rule.assassin)
     return seat === -1 ? undefined : seat
+}
+
+/**
+ * The cards a seat may play on a given quest, by character and current alignment. Not exported from the package:
+ * `getPlayableCards` is the public form.
+ */
+export const getPlayableCardsOnQuest = (state: GameState, seat: number, questIndex: number): QuestCardKind[] => {
+    if (getAlignment(state, seat) === "good") {
+        return ["success"]
+    }
+    switch (state.characters[seat]) {
+        case "lunatic":
+            return ["fail"]
+        case "brute":
+            return questIndex < 3 ? ["success", "fail"] : ["success"]
+        default:
+            return ["success", "fail"]
+    }
+}
+
+/**
+ * The cards a seat may play now, in `QUEST_CARDS` order: empty unless the game is in `quest` and the seat is on the
+ * team and has not played yet. The engine checks `playQuestCard` against the same list, so use it to draw the hand.
+ *
+ * - Good players: `success` only.
+ * - Evil players: `success` or `fail`; the lunatic only `fail`; the brute `fail` only on the first three quests.
+ * - Lancelots play by their current alignment.
+ *
+ * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
+ */
+export const getPlayableCards = (state: GameState, seat: number): QuestCardKind[] => {
+    assertSeat(state, seat)
+    const team = getCurrentTeam(state)
+    const questIndex = getCurrentQuestIndex(state)
+    if (state.stage !== "quest" || !team || !team.members.includes(seat)) {
+        return []
+    }
+    if ((state.quests[questIndex].pendingCards ?? []).some(card => card.player === seat)) {
+        return []
+    }
+    return getPlayableCardsOnQuest(state, seat, questIndex)
+}
+
+/**
+ * The 2.x reading of a quest result's cards (`QuestResult` or `QuestView["result"]`): `true` for each card that
+ * counts as a success, `false` for each that counts as a fail, successes first. Magic cards count as neither and
+ * are left out. Results of standard games read exactly as they did in 2.1.
+ */
+export const getLegacyQuestCards = (result: Pick<QuestResult, "cards">): boolean[] => {
+    // Also accepts the boolean cards of a version 2 state that has not been upgraded.
+    const cards = result.cards as readonly (QuestCardKind | boolean)[]
+    return cards
+        .flatMap(card => typeof card === "boolean" ? [card] : QUEST_CARDS[card].counts === null ? [] : [QUEST_CARDS[card].counts === "success"])
+        .sort((a, b) => Number(b) - Number(a))
 }
 
 /**
@@ -117,6 +179,11 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
                 pending.push({ type: "useLadyOfTheLake", players: [state.ladyOfTheLake.holder] })
             }
             break
+        case "recruitment":
+            if (assassin !== undefined) {
+                pending.push({ type: "recruit", players: [assassin] })
+            }
+            break
         case "assassination":
             if (assassin !== undefined) {
                 pending.push({ type: "assassinate", players: [assassin] })
@@ -125,7 +192,7 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
         case "ended":
             return pending
     }
-    if (state.stage !== "assassination" && state.rule.allowEarlyAssassination && assassin !== undefined && state.characters.includes("merlin")) {
+    if (state.stage !== "assassination" && state.stage !== "recruitment" && state.rule.allowEarlyAssassination && assassin !== undefined && state.characters.includes("merlin")) {
         pending.push({ type: "assassinate", players: [assassin] })
     }
     return pending

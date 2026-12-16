@@ -1,9 +1,9 @@
-import { CharacterKey } from './character';
+import { CHARACTERS, CharacterKey } from './character';
 import { AvalonError } from './error';
 import { DraftState, previousSeat, startTeamBuilding } from './internal';
 import { defaultRandom, randomInt, shuffle } from './random';
 import { Rule, validateRule } from './rule';
-import { CreateGameOptions, GameState, STATE_VERSION } from './types';
+import { CreateGameOptions, GameState, STATE_VERSION, StartInfo } from './types';
 
 const RULE1_DECK = [true, true, false, false, false]
 const RULE2_DECK = [true, true, false, false, false, false, false]
@@ -18,8 +18,9 @@ const isPermutationOf = (candidate: readonly unknown[], characters: readonly Cha
 }
 
 /**
- * Starts a new game: validates the rule, deals the characters, picks the first leader, shuffles the Lancelot deck
- * and opens the first quest. The rule is copied into the state, so later changes to it have no effect.
+ * Starts a new game: validates the rule, deals the characters, picks the first leader, shuffles the Lancelot deck,
+ * records start-of-game information (the cleric's) and opens the first quest. The rule is copied into the state,
+ * so later changes to it have no effect.
  *
  * @throws {AvalonError} `INVALID_RULE`, `INVALID_CHARACTERS` or `INVALID_FIRST_LEADER`.
  */
@@ -43,6 +44,10 @@ export const createGame = (rule: Rule, options: CreateGameOptions = {}): GameSta
     const lancelotCards = rule.lancelot === "rule1" ? shuffle(RULE1_DECK, random)
         : rule.lancelot === "rule2" ? shuffle(RULE2_DECK, random).slice(0, 5)
             : undefined
+    // Learned at night, before any Lancelot card is revealed.
+    const startInfo: StartInfo[] = characters.flatMap((character, viewer) => character === "cleric"
+        ? [{ id: "clericSeesFirstLeader" as const, viewer, seat: leader, alignment: CHARACTERS[characters[leader]].alignment }]
+        : [])
 
     const draft: DraftState = {
         version: STATE_VERSION,
@@ -54,6 +59,7 @@ export const createGame = (rule: Rule, options: CreateGameOptions = {}): GameSta
         ...(lancelotCards ? { lancelotDeck: { cards: lancelotCards, revealed: 0 } } : {}),
         // The Lady of the Lake starts with the player to the right of the first leader.
         ...(rule.ladyOfTheLake ? { ladyOfTheLake: { holder: previousSeat(leader, numberOfPlayers), uses: [] } } : {}),
+        ...(startInfo.length ? { startInfo } : {}),
     }
     startTeamBuilding(draft, 0, true)
     return draft

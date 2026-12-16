@@ -143,10 +143,10 @@ describe("playQuestCard", () => {
     it("resolves once every member has played, hiding who played what", () => {
         let state = onQuest([0, 3])
         state = applyAction(state, { type: "playQuestCard", player: 3, success: false })
-        expect(state.quests[0].pendingCards).toEqual([{ player: 3, success: false }])
+        expect(state.quests[0].pendingCards).toEqual([{ player: 3, card: "fail" }])
         expect(getPendingActions(state)).toEqual([{ type: "playQuestCard", players: [0] }])
         state = applyAction(state, { type: "playQuestCard", player: 0, success: true })
-        expect(state.quests[0]).toMatchObject({ status: "failed", result: { success: false, failCount: 1, cards: [true, false] } })
+        expect(state.quests[0]).toMatchObject({ status: "failed", result: { success: false, failCount: 1, cards: ["success", "fail"] } })
         expect(state.quests[0].pendingCards).toBeUndefined()
         expect(state.stage).toBe("teamBuilding")
         expect(state.leader).toBe(1)
@@ -192,12 +192,12 @@ describe("useExcalibur", () => {
     it("switches the target's card and records the original", () => {
         // Morgana failed, then uses Excalibur on Percival's success: two fails.
         const state = applyAction(atExcalibur(), { type: "useExcalibur", player: 3, target: 1 })
-        expect(state.quests[0].result).toEqual({ success: false, failCount: 2, cards: [false, false], excalibur: { target: 1, originalCard: true } })
+        expect(state.quests[0].result).toEqual({ success: false, failCount: 2, cards: ["fail", "fail"], excalibur: { target: 1, originalCard: "success" } })
     })
 
     it("may be declined", () => {
         const state = applyAction(atExcalibur(), { type: "useExcalibur", player: 3, target: null })
-        expect(state.quests[0].result).toEqual({ success: false, failCount: 1, cards: [true, false] })
+        expect(state.quests[0].result).toEqual({ success: false, failCount: 1, cards: ["success", "fail"] })
     })
 
     it("only the holder may use it, on another team member", () => {
@@ -226,7 +226,7 @@ describe("useExcalibur", () => {
             state = play(play(state, 1, true), 3, false)
             // No excalibur stage: the quest resolves with the early decision.
             expect(state.stage).toBe("teamBuilding")
-            expect(state.quests[0].result).toEqual({ success: false, failCount: 2, cards: [false, false], excalibur: { target: 1, originalCard: true } })
+            expect(state.quests[0].result).toEqual({ success: false, failCount: 2, cards: ["fail", "fail"], excalibur: { target: 1, originalCard: "success" } })
             expect(state.quests[0]).not.toHaveProperty("pendingExcaliburTarget")
         })
 
@@ -235,7 +235,7 @@ describe("useExcalibur", () => {
             state = applyAction(state, { type: "useExcalibur", player: 3, target: null })
             expect(state.quests[0].pendingExcaliburTarget).toBeNull()
             state = play(state, 1, true)
-            expect(state.quests[0].result).toEqual({ success: true, failCount: 0, cards: [true, true] })
+            expect(state.quests[0].result).toEqual({ success: true, failCount: 0, cards: ["success", "success"] })
         })
 
         it("is made once, by the holder, on another team member", () => {

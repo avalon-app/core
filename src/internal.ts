@@ -14,11 +14,15 @@ export type DraftState = Draft<GameState>
  */
 export const cloneState = (state: GameState): DraftState => JSON.parse(JSON.stringify(state))
 
-export const assertState = (state: GameState) => {
-    if (!state || typeof state !== "object" || state.version !== STATE_VERSION) {
-        throw new AvalonError("INVALID_STATE", `Expected a game state of version ${STATE_VERSION}`, {
-            version: (state as { version?: unknown } | undefined)?.version
-        })
+/**
+ * State versions the engine reads: the current one, and version 2 (2.0, 2.1), which `upgradeState` converts.
+ */
+export const READABLE_STATE_VERSIONS: readonly number[] = [2, STATE_VERSION]
+
+export const assertState = (state: unknown) => {
+    const version = (state as { version?: unknown } | null | undefined)?.version
+    if (!state || typeof state !== "object" || !READABLE_STATE_VERSIONS.includes(version as number)) {
+        throw new AvalonError("INVALID_STATE", `Expected a game state of version ${READABLE_STATE_VERSIONS.join(" or ")}`, { version })
     }
 }
 
@@ -89,18 +93,23 @@ export const canAssassinate = (state: GameState) => {
 }
 
 /**
- * Moves on after a quest resolved: ends the game, enters the assassination or Lady of the Lake phase,
- * or starts the next quest.
+ * Moves on after a quest resolved: reveals the revealer after the second failed quest, then ends the game, enters
+ * the recruitment, assassination or Lady of the Lake phase, or starts the next quest.
  */
 export const afterQuestResolved = (draft: DraftState, questIndex: number) => {
     const succeeded = draft.quests.filter(quest => quest.status === "succeeded").length
     const failed = draft.quests.filter(quest => quest.status === "failed").length
+    const revealer = draft.characters.indexOf("revealer")
+    if (failed >= 2 && revealer !== -1 && !draft.revealer) {
+        draft.revealer = { seat: revealer, afterQuest: questIndex }
+    }
     if (failed >= 3) {
         return endGame(draft, "evil", "threeQuestsFailed")
     }
     if (succeeded >= 3) {
         if (canAssassinate(draft)) {
-            draft.stage = "assassination"
+            // The assassin first tries to recruit the untrustworthy servant, who would then assassinate instead.
+            draft.stage = draft.characters.includes("untrustworthyServant") ? "recruitment" : "assassination"
             return
         }
         return endGame(draft, "good", "threeQuestsSucceeded")

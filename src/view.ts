@@ -1,8 +1,9 @@
+import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
-import { assertState } from './internal';
 import { Rule } from './rule';
-import { getAlignment, getAssassinSeat, getPendingActions } from './selectors';
-import { GameResult, GameState, PendingAction, QuestStatus, Stage } from './types';
+import { getAlignment, getAssassinSeat, getPendingActions, getPlayableCards } from './selectors';
+import { GameResult, GameState, PendingAction, QuestStatus, Recruitment, Stage, StartInfo } from './types';
+import { upgradeState } from './upgrade';
 
 /**
  * Someone the viewer learned about at the start of the game through a visibility rule.
@@ -38,11 +39,12 @@ export type QuestView = {
     readonly result?: {
         readonly success: boolean
         readonly failCount: number
-        readonly cards: readonly boolean[]
+        /** The cards without seats, in `QUEST_CARDS` order. `getLegacyQuestCards` gives the 2.x `boolean[]`. */
+        readonly cards: readonly QuestCardKind[]
         readonly excalibur?: {
             readonly target: number
             /** Only shown to the Excalibur holder. */
-            readonly originalCard?: boolean
+            readonly originalCard?: QuestCardKind
         }
     }
 }
@@ -65,6 +67,10 @@ export type PlayerView = {
     /** The viewer's current alignment (Lancelots may switch). */
     readonly alignment?: Alignment
     readonly knownPlayers: readonly KnownPlayer[]
+    /** What the viewer learned at the start besides `knownPlayers` (the cleric: the first leader's alignment). */
+    readonly startInfo?: readonly Omit<StartInfo, "viewer">[]
+    /** The cards the viewer may play now (`getPlayableCards`); present only while they have a card to play. */
+    readonly playableCards?: readonly QuestCardKind[]
     readonly rule: Rule
     readonly stage: Stage
     readonly leader: number
@@ -77,6 +83,10 @@ export type PlayerView = {
         readonly holder: number
         readonly uses: readonly LadyOfTheLakeUseView[]
     }
+    /** The revealer, once two quests have failed. */
+    readonly revealer?: { readonly seat: number; readonly afterQuest: number }
+    /** The assassin's guess in the recruitment stage, and whether it found the untrustworthy servant. */
+    readonly recruitment?: Recruitment
     readonly assassination?: { readonly assassin: number; readonly target: number }
     readonly result?: GameResult
     /** Every seat's character and final alignment — only once the game has ended. */
@@ -101,14 +111,15 @@ const getKnownPlayers = (state: GameState, seat: number): KnownPlayer[] => {
 
 /**
  * Projects the full game state onto what one player — or a spectator, when `seat` is omitted — may know:
- * their own character and alignment, what their visibility rules reveal, public game progress, and the results
- * of their own Lady of the Lake and Excalibur uses. Pending votes and played cards stay hidden, and everyone's
- * character is revealed once the game has ended.
+ * their own character and alignment, what their visibility rules and start-of-game information reveal, the cards
+ * they may play, public game progress, and the results of their own Lady of the Lake and Excalibur uses. Pending
+ * votes and played cards stay hidden, and everyone's character is revealed once the game has ended.
+ * A version 2 state (2.0, 2.1) is accepted.
  *
  * @throws {AvalonError} `INVALID_STATE` or `INVALID_PLAYER`.
  */
-export const getPlayerView = (state: GameState, seat?: number): PlayerView => {
-    assertState(state)
+export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
+    const state = upgradeState(input)
     const ended = state.stage === "ended"
     const self = seat === undefined ? undefined : { seat, character: state.characters[seat], alignment: getAlignment(state, seat) }
 
@@ -153,9 +164,14 @@ export const getPlayerView = (state: GameState, seat?: number): PlayerView => {
         return true
     })
 
+    const startInfo = (state.startInfo ?? []).flatMap(({ viewer, ...info }) => viewer === seat ? [info] : [])
+    const playableCards = seat === undefined ? [] : getPlayableCards(state, seat)
+
     return {
         ...(self ?? {}),
         knownPlayers: self ? getKnownPlayers(state, self.seat) : [],
+        ...(startInfo.length ? { startInfo } : {}),
+        ...(playableCards.length ? { playableCards } : {}),
         rule: JSON.parse(JSON.stringify(state.rule)),
         stage: state.stage,
         leader: state.leader,
@@ -174,6 +190,8 @@ export const getPlayerView = (state: GameState, seat?: number): PlayerView => {
                     : { afterQuest: use.afterQuest, holder: use.holder, target: use.target }),
             },
         } : {}),
+        ...(state.revealer ? { revealer: { ...state.revealer } } : {}),
+        ...(state.recruitment ? { recruitment: { ...state.recruitment } } : {}),
         ...(state.assassination ? { assassination: { ...state.assassination } } : {}),
         ...(state.result ? { result: { ...state.result } } : {}),
         ...(ended ? { players: state.characters.map((character, index) => ({ character, alignment: getAlignment(state, index) })) } : {}),

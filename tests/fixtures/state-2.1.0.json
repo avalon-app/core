@@ -1,0 +1,965 @@
+{
+  "description": "Produced by @avalon-app/core 2.1.0 (git tag v2.1.0) by playing `actions` from createGame(rule, { characters: rule.characters, firstLeader: 0 }). `midQuest` is the state after the first `midQuestAfter` actions, `final` the state after all of them. Do not edit by hand.",
+  "rule": {
+    "numberOfPlayers": 7,
+    "characters": [
+      "merlin",
+      "percival",
+      "loyalServant",
+      "loyalServant",
+      "morgana",
+      "assassin",
+      "oberon"
+    ],
+    "assassin": "assassin",
+    "quests": [
+      {
+        "teamSize": 2,
+        "failsRequired": 1
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 2
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 1
+      }
+    ],
+    "teamProposalLimit": {
+      "scope": "quest",
+      "max": 5
+    },
+    "ladyOfTheLake": true,
+    "excalibur": true,
+    "allowEarlyAssassination": false,
+    "visibility": [
+      {
+        "id": "merlinSeesEvil",
+        "viewers": [
+          "merlin"
+        ],
+        "visible": [
+          "morgana",
+          "minion",
+          "assassin",
+          "oberon",
+          "lancelotEvil"
+        ]
+      },
+      {
+        "id": "percivalSeesMerlinAndMorgana",
+        "viewers": [
+          "percival"
+        ],
+        "visible": [
+          "merlin",
+          "morgana"
+        ]
+      },
+      {
+        "id": "evilSeesEvil",
+        "viewers": [
+          "morgana",
+          "assassin",
+          "mordred",
+          "minion"
+        ],
+        "visible": [
+          "morgana",
+          "assassin",
+          "mordred",
+          "minion",
+          "lancelotEvil"
+        ],
+        "revealCharacter": [
+          "lancelotEvil"
+        ]
+      }
+    ]
+  },
+  "actions": [
+    {
+      "type": "proposeTeam",
+      "player": 0,
+      "members": [
+        0,
+        1
+      ],
+      "excaliburHolder": 1
+    },
+    {
+      "type": "voteTeam",
+      "player": 0,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 1,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 2,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 3,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 4,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 5,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 6,
+      "approve": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 0,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 1,
+      "success": true
+    },
+    {
+      "type": "useExcalibur",
+      "player": 1,
+      "target": null
+    },
+    {
+      "type": "proposeTeam",
+      "player": 1,
+      "members": [
+        1,
+        2,
+        4
+      ],
+      "excaliburHolder": 4
+    },
+    {
+      "type": "voteTeam",
+      "player": 0,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 1,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 2,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 3,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 4,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 5,
+      "approve": false
+    },
+    {
+      "type": "voteTeam",
+      "player": 6,
+      "approve": false
+    },
+    {
+      "type": "proposeTeam",
+      "player": 2,
+      "members": [
+        2,
+        3,
+        4
+      ],
+      "excaliburHolder": 3
+    },
+    {
+      "type": "voteTeam",
+      "player": 0,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 1,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 2,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 3,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 4,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 5,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 6,
+      "approve": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 2,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 3,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 4,
+      "success": false
+    },
+    {
+      "type": "useExcalibur",
+      "player": 3,
+      "target": 4
+    },
+    {
+      "type": "useLadyOfTheLake",
+      "player": 6,
+      "target": 4
+    },
+    {
+      "type": "proposeTeam",
+      "player": 3,
+      "members": [
+        3,
+        5,
+        6
+      ],
+      "excaliburHolder": 5
+    },
+    {
+      "type": "voteTeam",
+      "player": 0,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 1,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 2,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 3,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 4,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 5,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 6,
+      "approve": true
+    },
+    {
+      "type": "useExcalibur",
+      "player": 5,
+      "target": 3
+    },
+    {
+      "type": "playQuestCard",
+      "player": 3,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 5,
+      "success": false
+    },
+    {
+      "type": "playQuestCard",
+      "player": 6,
+      "success": false
+    },
+    {
+      "type": "useLadyOfTheLake",
+      "player": 4,
+      "target": 0
+    },
+    {
+      "type": "proposeTeam",
+      "player": 4,
+      "members": [
+        0,
+        1,
+        2,
+        4
+      ],
+      "excaliburHolder": 0
+    },
+    {
+      "type": "voteTeam",
+      "player": 0,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 1,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 2,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 3,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 4,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 5,
+      "approve": true
+    },
+    {
+      "type": "voteTeam",
+      "player": 6,
+      "approve": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 0,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 1,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 2,
+      "success": true
+    },
+    {
+      "type": "playQuestCard",
+      "player": 4,
+      "success": false
+    },
+    {
+      "type": "useExcalibur",
+      "player": 0,
+      "target": null
+    },
+    {
+      "type": "assassinate",
+      "player": 5,
+      "target": 1
+    }
+  ],
+  "midQuestAfter": 43,
+  "midQuest": {
+    "version": 2,
+    "rule": {
+      "numberOfPlayers": 7,
+      "characters": [
+        "merlin",
+        "percival",
+        "loyalServant",
+        "loyalServant",
+        "morgana",
+        "assassin",
+        "oberon"
+      ],
+      "assassin": "assassin",
+      "quests": [
+        {
+          "teamSize": 2,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 3,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 3,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 4,
+          "failsRequired": 2
+        },
+        {
+          "teamSize": 4,
+          "failsRequired": 1
+        }
+      ],
+      "teamProposalLimit": {
+        "scope": "quest",
+        "max": 5
+      },
+      "ladyOfTheLake": true,
+      "excalibur": true,
+      "allowEarlyAssassination": false,
+      "visibility": [
+        {
+          "id": "merlinSeesEvil",
+          "viewers": [
+            "merlin"
+          ],
+          "visible": [
+            "morgana",
+            "minion",
+            "assassin",
+            "oberon",
+            "lancelotEvil"
+          ]
+        },
+        {
+          "id": "percivalSeesMerlinAndMorgana",
+          "viewers": [
+            "percival"
+          ],
+          "visible": [
+            "merlin",
+            "morgana"
+          ]
+        },
+        {
+          "id": "evilSeesEvil",
+          "viewers": [
+            "morgana",
+            "assassin",
+            "mordred",
+            "minion"
+          ],
+          "visible": [
+            "morgana",
+            "assassin",
+            "mordred",
+            "minion",
+            "lancelotEvil"
+          ],
+          "revealCharacter": [
+            "lancelotEvil"
+          ]
+        }
+      ]
+    },
+    "characters": [
+      "merlin",
+      "percival",
+      "loyalServant",
+      "loyalServant",
+      "morgana",
+      "assassin",
+      "oberon"
+    ],
+    "stage": "quest",
+    "leader": 3,
+    "quests": [
+      {
+        "teamSize": 2,
+        "failsRequired": 1,
+        "status": "succeeded",
+        "teams": [
+          {
+            "leader": 0,
+            "members": [
+              0,
+              1
+            ],
+            "excaliburHolder": 1,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": true,
+          "failCount": 0,
+          "cards": [
+            true,
+            true
+          ]
+        }
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1,
+        "status": "succeeded",
+        "teams": [
+          {
+            "leader": 1,
+            "members": [
+              1,
+              2,
+              4
+            ],
+            "excaliburHolder": 4,
+            "votes": [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "approved": false
+          },
+          {
+            "leader": 2,
+            "members": [
+              2,
+              3,
+              4
+            ],
+            "excaliburHolder": 3,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": true,
+          "failCount": 0,
+          "cards": [
+            true,
+            true,
+            true
+          ],
+          "excalibur": {
+            "target": 4,
+            "originalCard": false
+          }
+        }
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1,
+        "status": "active",
+        "teams": [
+          {
+            "leader": 3,
+            "members": [
+              3,
+              5,
+              6
+            ],
+            "excaliburHolder": 5,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "pendingCards": [
+          {
+            "player": 3,
+            "success": true
+          },
+          {
+            "player": 5,
+            "success": false
+          }
+        ],
+        "pendingExcaliburTarget": 3
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 2,
+        "status": "pending",
+        "teams": []
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 1,
+        "status": "pending",
+        "teams": []
+      }
+    ],
+    "ladyOfTheLake": {
+      "holder": 4,
+      "uses": [
+        {
+          "afterQuest": 1,
+          "holder": 6,
+          "target": 4,
+          "alignment": "evil"
+        }
+      ]
+    }
+  },
+  "final": {
+    "version": 2,
+    "rule": {
+      "numberOfPlayers": 7,
+      "characters": [
+        "merlin",
+        "percival",
+        "loyalServant",
+        "loyalServant",
+        "morgana",
+        "assassin",
+        "oberon"
+      ],
+      "assassin": "assassin",
+      "quests": [
+        {
+          "teamSize": 2,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 3,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 3,
+          "failsRequired": 1
+        },
+        {
+          "teamSize": 4,
+          "failsRequired": 2
+        },
+        {
+          "teamSize": 4,
+          "failsRequired": 1
+        }
+      ],
+      "teamProposalLimit": {
+        "scope": "quest",
+        "max": 5
+      },
+      "ladyOfTheLake": true,
+      "excalibur": true,
+      "allowEarlyAssassination": false,
+      "visibility": [
+        {
+          "id": "merlinSeesEvil",
+          "viewers": [
+            "merlin"
+          ],
+          "visible": [
+            "morgana",
+            "minion",
+            "assassin",
+            "oberon",
+            "lancelotEvil"
+          ]
+        },
+        {
+          "id": "percivalSeesMerlinAndMorgana",
+          "viewers": [
+            "percival"
+          ],
+          "visible": [
+            "merlin",
+            "morgana"
+          ]
+        },
+        {
+          "id": "evilSeesEvil",
+          "viewers": [
+            "morgana",
+            "assassin",
+            "mordred",
+            "minion"
+          ],
+          "visible": [
+            "morgana",
+            "assassin",
+            "mordred",
+            "minion",
+            "lancelotEvil"
+          ],
+          "revealCharacter": [
+            "lancelotEvil"
+          ]
+        }
+      ]
+    },
+    "characters": [
+      "merlin",
+      "percival",
+      "loyalServant",
+      "loyalServant",
+      "morgana",
+      "assassin",
+      "oberon"
+    ],
+    "stage": "ended",
+    "leader": 4,
+    "quests": [
+      {
+        "teamSize": 2,
+        "failsRequired": 1,
+        "status": "succeeded",
+        "teams": [
+          {
+            "leader": 0,
+            "members": [
+              0,
+              1
+            ],
+            "excaliburHolder": 1,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": true,
+          "failCount": 0,
+          "cards": [
+            true,
+            true
+          ]
+        }
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1,
+        "status": "succeeded",
+        "teams": [
+          {
+            "leader": 1,
+            "members": [
+              1,
+              2,
+              4
+            ],
+            "excaliburHolder": 4,
+            "votes": [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "approved": false
+          },
+          {
+            "leader": 2,
+            "members": [
+              2,
+              3,
+              4
+            ],
+            "excaliburHolder": 3,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": true,
+          "failCount": 0,
+          "cards": [
+            true,
+            true,
+            true
+          ],
+          "excalibur": {
+            "target": 4,
+            "originalCard": false
+          }
+        }
+      },
+      {
+        "teamSize": 3,
+        "failsRequired": 1,
+        "status": "failed",
+        "teams": [
+          {
+            "leader": 3,
+            "members": [
+              3,
+              5,
+              6
+            ],
+            "excaliburHolder": 5,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": false,
+          "failCount": 3,
+          "cards": [
+            false,
+            false,
+            false
+          ],
+          "excalibur": {
+            "target": 3,
+            "originalCard": true
+          }
+        }
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 2,
+        "status": "succeeded",
+        "teams": [
+          {
+            "leader": 4,
+            "members": [
+              0,
+              1,
+              2,
+              4
+            ],
+            "excaliburHolder": 0,
+            "votes": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "approved": true
+          }
+        ],
+        "result": {
+          "success": true,
+          "failCount": 1,
+          "cards": [
+            true,
+            true,
+            true,
+            false
+          ]
+        }
+      },
+      {
+        "teamSize": 4,
+        "failsRequired": 1,
+        "status": "pending",
+        "teams": []
+      }
+    ],
+    "ladyOfTheLake": {
+      "holder": 0,
+      "uses": [
+        {
+          "afterQuest": 1,
+          "holder": 6,
+          "target": 4,
+          "alignment": "evil"
+        },
+        {
+          "afterQuest": 2,
+          "holder": 4,
+          "target": 0,
+          "alignment": "good"
+        }
+      ]
+    },
+    "assassination": {
+      "assassin": 5,
+      "target": 1
+    },
+    "result": {
+      "winner": "good",
+      "reason": "assassinationMissed"
+    }
+  }
+}

@@ -1,4 +1,7 @@
-import { applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getPendingActions, getScore, LancelotVariant } from "../src"
+import {
+    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getPendingActions, getPlayerView, getScore,
+    LancelotVariant, withCharacters
+} from "../src"
 import { expectAvalonError, playCards, propose, rejectTeam, runQuest, setup, voteAll } from "./helpers"
 
 // 7 players with Lancelot, leader 0:
@@ -112,7 +115,7 @@ describe("a full game with every module", () => {
         expect(state.leader).toBe(2)
         state = runQuest(state, [2, 3, 4], [4], 3)
         state = applyAction(state, { type: "useExcalibur", player: 3, target: 4 })
-        expect(state.quests[1].result).toEqual({ success: true, failCount: 0, cards: [true, true, true], excalibur: { target: 4, originalCard: false } })
+        expect(state.quests[1].result).toEqual({ success: true, failCount: 0, cards: ["success", "success", "success"], excalibur: { target: 4, originalCard: "fail" } })
 
         // Lady of the Lake: Oberon examines Morgana.
         expect(getPendingActions(state)).toEqual([{ type: "useLadyOfTheLake", players: [6] }])
@@ -141,5 +144,73 @@ describe("a full game with every module", () => {
         expect(state.stage).toBe("assassination")
         state = applyAction(state, { type: "assassinate", player: 5, target: 0 })
         expect(state.result).toEqual({ winner: "evil", reason: "merlinAssassinated" })
+    })
+})
+
+describe("full Big Box games (2.2 characters)", () => {
+    // 8 players, leader 0: 0 merlin, 1 percival, 2 cleric, 3 untrustworthyServant, 4 loyalServant
+    // · 5 morgana, 6 assassin, 7 lunatic
+    const eight = () => setup(withCharacters(createRule(8), { add: ["cleric", "untrustworthyServant", "lunatic"] }))
+
+    const toRecruitment = () => {
+        let state = eight()
+        expect(getPlayerView(state, 2).startInfo).toEqual([{ id: "clericSeesFirstLeader", seat: 0, alignment: "good" }])
+
+        // Quest 1: the lunatic must fail it.
+        state = voteAll(propose(state, [0, 1, 7]), true)
+        expect(getPlayerView(state, 7).playableCards).toEqual(["fail"])
+        expectAvalonError(() => applyAction(state, { type: "playQuestCard", player: 7, card: "success" }), "CARD_NOT_PLAYABLE")
+        state = playCards(state, [7])
+        expect(state.quests[0].result).toEqual({ success: false, failCount: 1, cards: ["success", "success", "fail"] })
+
+        // Quests 2-4 succeed; the untrustworthy servant cannot fail.
+        state = voteAll(propose(state, [0, 1, 2, 3]), true)
+        expectAvalonError(() => applyAction(state, { type: "playQuestCard", player: 3, card: "fail" }), "GOOD_MUST_SUCCEED")
+        state = playCards(state)
+        state = runQuest(state, [0, 2, 3, 4])
+        state = runQuest(state, [0, 1, 2, 3, 4])
+        expect(getScore(state)).toEqual({ succeeded: 3, failed: 1 })
+        expect(state.stage).toBe("recruitment")
+        return state
+    }
+
+    it("the assassin recruits the untrustworthy servant, who finds Merlin", () => {
+        let state = applyAction(toRecruitment(), { type: "recruit", player: 6, target: 3 })
+        expect(getPendingActions(state)).toEqual([{ type: "assassinate", players: [3] }])
+        state = applyAction(state, { type: "assassinate", player: 3, target: 0 })
+        expect(state.result).toEqual({ winner: "evil", reason: "merlinAssassinated" })
+        expect(getPlayerView(state).players![3]).toEqual({ character: "untrustworthyServant", alignment: "evil" })
+    })
+
+    it("the recruited untrustworthy servant misses Merlin", () => {
+        let state = applyAction(toRecruitment(), { type: "recruit", player: 6, target: 3 })
+        state = applyAction(state, { type: "assassinate", player: 3, target: 1 })
+        expect(state.result).toEqual({ winner: "good", reason: "assassinationMissed" })
+    })
+
+    it("the assassin guesses wrong and assassinates as usual", () => {
+        let state = applyAction(toRecruitment(), { type: "recruit", player: 6, target: 2 })
+        expect(getPendingActions(state)).toEqual([{ type: "assassinate", players: [6] }])
+        state = applyAction(state, { type: "assassinate", player: 6, target: 0 })
+        expect(state.result).toEqual({ winner: "evil", reason: "merlinAssassinated" })
+    })
+
+    it("the brute and the revealer help fail three quests", () => {
+        // 10 players, leader 0: 0 merlin, 1 percival, 2-5 loyalServant · 6 brute, 7 morgana, 8 assassin, 9 revealer
+        let state = setup(withCharacters(createRule(10), { add: ["brute", "revealer"], remove: ["mordred", "oberon"] }))
+        state = runQuest(state, [0, 6, 9], [6])
+        state = runQuest(state, [0, 1, 2, 9], [9])
+        expect(getPlayerView(state, 3).revealer).toEqual({ seat: 9, afterQuest: 1 })
+        state = runQuest(state, [0, 1, 2, 3])
+
+        // Quest 4: the brute may no longer fail.
+        state = voteAll(propose(state, [0, 1, 2, 3, 6]), true)
+        expect(getPlayerView(state, 6).playableCards).toEqual(["success"])
+        expectAvalonError(() => applyAction(state, { type: "playQuestCard", player: 6, card: "fail" }), "CARD_NOT_PLAYABLE")
+        state = playCards(state)
+        expect(state.quests[3].status).toBe("succeeded")
+
+        state = runQuest(state, [0, 1, 2, 3, 7], [7])
+        expect(state.result).toEqual({ winner: "evil", reason: "threeQuestsFailed" })
     })
 })

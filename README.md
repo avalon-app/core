@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake, Excalibur, the Lancelot variants and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
+A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake, Excalibur, the Lancelot variants, the Big Box characters and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
 
 - **Package**: `@avalon-app/core`
 - **License**: MIT
@@ -21,9 +21,10 @@ pnpm add @avalon-app/core
 - **Rule presets for 5–12 players** (11 and 12 players with Lancelot only), plus validation for hand-built rules.
 - **Pure, immutable reducer**: `applyAction(state, action)` returns a new state. An illegal move throws an `AvalonError` and changes nothing.
 - **Self-contained, JSON-serialisable state**: the game keeps its own copy of the rule, so it can be stored, sent over the network and restored as-is.
-- **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, assassin). Good players cannot play fail cards.
+- **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, assassin) and plays only the quest cards its character allows (`getPlayableCards`).
 - **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, and the private results of Lady of the Lake and Excalibur.
 - **Optional modules**: Lady of the Lake, Excalibur, three Lancelot variants, early assassination.
+- **Big Box characters**: the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute and the revealer. `withCharacters` swaps them into a preset. The Big Box modules (rogues, sorcerers, messengers, plot cards) follow in later releases.
 - **Injectable randomness**: unpredictable by default (Web Crypto), seedable for tests and replays.
 
 ## Quick Start
@@ -43,8 +44,8 @@ for (let player = 0; player < rule.numberOfPlayers; player++) {
 }
 
 // The team members play their quest cards.
-game = applyAction(game, { type: "playQuestCard", player: 0, success: true });
-game = applyAction(game, { type: "playQuestCard", player: 1, success: true });
+game = applyAction(game, { type: "playQuestCard", player: 0, card: "success" });
+game = applyAction(game, { type: "playQuestCard", player: 1, card: "success" });
 
 getPendingActions(game); // [{ type: "proposeTeam", players: [<next leader>] }]
 getPlayerView(game, 3);  // everything seat 3 may know — send this to their client
@@ -71,7 +72,7 @@ function onPlayerMove(seat: number, move: GameAction) {
 }
 ```
 
-Persisted games carry `state.version`; compare it with the exported `STATE_VERSION` before loading.
+Persisted games carry `state.version`. The engine reads the current `STATE_VERSION` (3) and version 2, saved by 2.0 and 2.1: `applyAction` and `getPlayerView` upgrade a version 2 state on the fly, and `upgradeState(state)` does it explicitly when you read state fields yourself.
 
 ## Game Flow
 
@@ -82,7 +83,8 @@ Persisted games carry `state.version`; compare it with the exported `STATE_VERSI
 | `quest` | `playQuestCard` (and an early `useExcalibur`) | every team member, once (the Excalibur holder may already decide) |
 | `excalibur` | `useExcalibur` | the Excalibur holder, only if they had not decided by the time the last card was played |
 | `ladyOfTheLake` | `useLadyOfTheLake` | the Lady of the Lake holder |
-| `assassination` | `assassinate` | the assassin |
+| `recruitment` | `recruit` | the assassin, when the untrustworthy servant is in play |
+| `assassination` | `assassinate` | the assassin, or the untrustworthy servant once recruited |
 | `ended` | — | see `state.result` |
 
 ```
@@ -91,7 +93,7 @@ teamBuilding ─► teamVote ─┬─ approved ─► quest ─► (excalibur) 
       └── next leader ◄───┴─ rejected  (proposal limit reached ─► ended, evil wins)
                                                                       │
       3 quests failed ──────────────────────────────────────────────► ended, evil wins
-      3 quests succeeded ─► assassination ─► ended (Merlin hit: evil wins · missed: good wins)
+      3 quests succeeded ─► (recruitment) ─► assassination ─► ended (Merlin hit: evil wins · missed: good wins)
       otherwise ─► (ladyOfTheLake after quests 2–4) ─► next quest, next leader ─► teamBuilding
 ```
 
@@ -105,9 +107,10 @@ Every action has a `type` and the acting `player` (seat).
 | --- | --- | --- |
 | `proposeTeam` | `members`, `excaliburHolder?` | Distinct seats, exactly the quest's team size. With Excalibur, the leader must give it to another team member. |
 | `voteTeam` | `approve` | The team is approved by a strict majority, once every player has voted. |
-| `playQuestCard` | `success` | Good players must play `true`. |
+| `playQuestCard` | `card` | A card the seat may play (see [Quest Cards](#quest-cards)). The 2.x form `success: true / false` still works and means `"success"` / `"fail"`. |
 | `useExcalibur` | `target` (seat or `null`) | The holder switches another team member's card, or declines with `null`. They may decide during `quest` while the cards are being played: the decision stays secret and is applied as the last card comes in, skipping the `excalibur` stage. |
 | `useLadyOfTheLake` | `target` | Not the holder or a former holder. The target becomes the next holder. |
+| `recruit` | `target` | The assassin guesses who the untrustworthy servant is. If right, he turns evil and assassinates instead of the assassin. |
 | `assassinate` | `target` | Hitting Merlin wins for evil, missing wins for good. |
 
 ## Queries
@@ -119,9 +122,11 @@ Every action has a `type` and the acting `player` (seat).
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | The quest being played (or `undefined` / `-1`). |
 | `getCurrentTeam(state)` | The team being voted on or on the quest. |
 | `getScore(state)` | `{ succeeded, failed }`. |
-| `getAlignment(state, seat)` | The seat's current alignment (Lancelots may switch). |
+| `getAlignment(state, seat)` | The seat's current alignment (Lancelots may switch; a recruited untrustworthy servant is evil). |
 | `areLancelotsSwitched(state)` | Whether the Lancelots are currently swapped. |
-| `getSeatsOf(state, character)` / `getAssassinSeat(state)` | Seat lookups. |
+| `getPlayableCards(state, seat)` | The cards the seat may play now — empty unless it is on the team and has not played. The engine checks `playQuestCard` against the same list. |
+| `getLegacyQuestCards(result)` | A quest result's cards read as 2.x booleans (see [Upgrading from 2.1](#upgrading-from-21)). |
+| `getSeatsOf(state, character)` / `getAssassinSeat(state)` | Seat lookups. `getAssassinSeat` is the recruited untrustworthy servant's seat once he has been recruited. |
 
 ## Rules
 
@@ -156,14 +161,48 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `rule2` | 7 shuffled cards (2 switch / 5 no-switch), the top 5 used. A card is revealed as each quest starts, from the first. |
 | `rule3` | The Lancelots never switch, but see each other at the start. |
 
+### Big Box Characters
+
+| Character | Alignment | Ability |
+| --- | --- | --- |
+| `cleric` | good | Learns the first leader's alignment at the start (`PlayerView.startInfo`). |
+| `untrustworthyServant` | good | Appears evil to Merlin and knows the assassin. After good wins three quests the assassin may recruit him (`recruit`); if found, he turns evil and assassinates. |
+| `lunatic` | evil | Must play a fail card on every quest. |
+| `brute` | evil | May only play fail cards on the first three quests. |
+| `revealer` | evil | Is revealed to everyone once two quests have failed (`PlayerView.revealer`). |
+
+The rulebook recommends them from 7 players; the engine does not enforce that. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
+
+```typescript
+withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // replaces a loyal servant and the minion
+withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
+```
+
+Without `remove`, each evil character replaces a minion and each good one a loyal servant. Set `assassin` before adding the untrustworthy servant, since he is shown `rule.assassin`.
+
+### Quest Cards
+
+Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each one counts:
+
+| Card | Counts as | Played by |
+| --- | --- | --- |
+| `success` | success | everyone but the lunatic |
+| `fail` | fail | evil players (the brute only on quests 1–3) |
+| `rogueSuccess`, `rogueFail` | success, fail | reserved for the rogue module |
+| `magic` | neither; an odd number reverses the result | reserved for the sorcerer module |
+| `goodMessage`, `evilMessage` | success, fail | reserved for the messenger module |
+
+A quest fails when at least `failsRequired` cards count as fails. `QuestResult.cards` lists the cards in the `QUEST_CARDS` order, so it never tells who played what.
+
 ### Visibility Rules
 
 | `id` | Viewers | They see |
 | --- | --- | --- |
-| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred) |
+| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer and untrustworthy servant |
 | `percivalSeesMerlinAndMorgana` | Percival | Merlin and Morgana, without knowing which is which |
-| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions | each other and the evil Lancelot (identified as such); not Oberon |
+| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer) | each other and the evil Lancelot (identified as such); not Oberon, nor the untrustworthy servant |
 | `lancelotsSeeEachOther` | both Lancelots (`rule3` only) | each other |
+| `untrustworthyServantSeesAssassin` | the untrustworthy servant (added by `withCharacters`) | the character in `rule.assassin` |
 
 Use the `id` to localise the hint you show.
 
@@ -177,6 +216,8 @@ Use the `id` to localise the hint you show.
 - An Excalibur decision made during `quest` is only shown to the holder (`pendingExcaliburTarget`); other players cannot tell whether the holder has decided.
 - Every character is revealed in `players` once the game has ended.
 - With early assassination enabled, only the assassin is told they may assassinate.
+- `playableCards` lists the cards the viewer may play while they have one to play; `startInfo` holds the cleric's knowledge of the first leader's alignment, for the cleric only.
+- The revealer (`revealer`) and the assassin's recruitment guess (`recruitment`) are public.
 
 Omit `seat` for a spectator view.
 
@@ -200,23 +241,40 @@ Every invalid call throws an `AvalonError` with a stable `code` and optional `de
 | `UNSUPPORTED_PLAYER_COUNT` | `createRule` has no preset for the player count / Lancelot combination. |
 | `INVALID_CHARACTERS` | `createGame`'s `characters` is not a permutation of `rule.characters`. |
 | `INVALID_FIRST_LEADER` | `createGame`'s `firstLeader` is not a seat. |
-| `INVALID_STATE` | The state is missing or from another `STATE_VERSION`. |
+| `INVALID_STATE` | The state is missing, or its version is neither `STATE_VERSION` nor 2. |
 | `UNKNOWN_ACTION` | The action `type` is unknown. |
 | `INVALID_STAGE` | The action is not allowed in the current stage (`details.expected`, `details.actual`). |
 | `INVALID_PLAYER` | The acting seat (or the seat passed to a query) does not exist. |
 | `PLAYER_CANNOT_ACT` | That seat may not perform this action now (`details.allowed`). |
 | `ALREADY_ACTED` | The player has already voted, played a card or made their Excalibur decision. |
-| `INVALID_VOTE` | A vote or quest card is not a boolean. |
+| `INVALID_VOTE` | A vote, or a quest card given as `success`, is not a boolean. |
 | `INVALID_TEAM_SIZE` | The team does not have the quest's team size. |
 | `INVALID_TEAM_MEMBER` | A team member is not a seat. |
 | `DUPLICATE_TEAM_MEMBER` | A seat appears twice in the team. |
 | `GOOD_MUST_SUCCEED` | A good player tried to play a fail card. |
+| `INVALID_QUEST_CARD` | `card` is not a `QuestCardKind`, or `card` and `success` disagree. |
+| `CARD_NOT_PLAYABLE` | The seat may not play that card on this quest (`details.playable`). |
 | `EXCALIBUR_DISABLED` | An Excalibur holder was given, or `useExcalibur` sent, in a game without Excalibur. |
 | `EXCALIBUR_HOLDER_REQUIRED` | Excalibur is in play but the proposal names no holder. |
 | `INVALID_EXCALIBUR_HOLDER` | The holder is not a team member, or is the leader. |
 | `INVALID_EXCALIBUR_TARGET` | The target is not another team member. |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | The target is not a seat, or is the holder or a former holder. |
+| `INVALID_RECRUITMENT_TARGET` | The target is not a seat, or is the assassin. |
 | `INVALID_ASSASSINATION_TARGET` | The target is not a seat, or is the assassin. |
+
+## Upgrading from 2.1
+
+2.2 records quest cards by kind, which changes a few shapes. Games saved by 2.1 keep working (see [Recommended Architecture](#recommended-architecture)).
+
+| 2.1 | 2.2 |
+| --- | --- |
+| `STATE_VERSION` 2 | 3; version 2 states are still read and upgraded (`upgradeState`) |
+| `QuestResult.cards: boolean[]` (also in `QuestView`) | `QuestCardKind[]`; `getLegacyQuestCards(result)` returns the old `boolean[]`, identical for standard games |
+| `excalibur.originalCard: boolean` | `QuestCardKind` (`"success"` / `"fail"`) |
+| `QuestCard { player, success }` (`pendingCards`) | `QuestCard { player, card }` |
+| `playQuestCard { success }` | `playQuestCard { card }`; `success` is still accepted |
+
+Switch code that reads `cards` to `getLegacyQuestCards` (or to the kinds) before upgrading.
 
 ## Migrating from 1.x
 
@@ -265,14 +323,16 @@ pnpm build      # tsup (cjs + esm + d.ts)
 ```
 src/
   index.ts      # public exports
-  rule.ts       # presets, createRule, validateRule, visibility rules
+  rule.ts       # presets, createRule, withCharacters, validateRule, visibility rules
   character.ts  # character catalogue
+  card.ts       # quest card kinds and how they are counted
   game.ts       # createGame
   actions.ts    # applyAction: every move and its validation
   selectors.ts  # read-only queries
   view.ts       # per-player views
   internal.ts   # shared state transitions
   types.ts      # state and action types
+  upgrade.ts    # upgradeState for states saved by older versions
   random.ts     # random sources and shuffling
   error.ts      # AvalonError
 tests/          # Jest specs

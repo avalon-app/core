@@ -1,0 +1,69 @@
+import {
+    applyAction, createGame, GameAction, GameState, getLegacyQuestCards, getPendingActions, getPlayerView, Rule,
+    STATE_VERSION, upgradeState
+} from "../src"
+import fixture from "./fixtures/state-2.1.0.json"
+import { expectAvalonError } from "./helpers"
+
+// A 7-player game with Lady of the Lake and Excalibur, played and saved by 2.1.0 (state version 2).
+const rule = fixture.rule as Rule
+const actions = fixture.actions as GameAction[]
+const midQuest = fixture.midQuest as unknown as GameState
+const final = fixture.final as unknown as GameState
+const replay = (state: GameState, moves: GameAction[]) => moves.reduce(applyAction, state)
+
+describe("compatibility with 2.1.0", () => {
+    it("plays the same game from the same moves, given as success booleans", () => {
+        const start = createGame(rule, { characters: rule.characters, firstLeader: 0 })
+        expect(replay(start, actions.slice(0, fixture.midQuestAfter))).toEqual(upgradeState(midQuest))
+        expect(replay(start, actions)).toEqual(upgradeState(final))
+    })
+
+    it("carries on a game saved by 2.1.0 in the middle of a quest", () => {
+        expect(midQuest.version).toBe(2)
+        const next = applyAction(midQuest, actions[fixture.midQuestAfter])
+        expect(next.version).toBe(STATE_VERSION)
+        expect(replay(midQuest, actions.slice(fixture.midQuestAfter))).toEqual(upgradeState(final))
+    })
+
+    it("reads the same results as 2.1.0", () => {
+        const upgraded = upgradeState(final)
+        upgraded.quests.forEach((quest, index) => {
+            const legacy = final.quests[index].result as unknown as { cards: boolean[] } | undefined
+            expect(quest.result && getLegacyQuestCards(quest.result)).toEqual(legacy?.cards)
+        })
+        expect(upgraded.result).toEqual(final.result)
+        expect(upgraded.quests.map(quest => [quest.status, quest.result?.success, quest.result?.failCount]))
+            .toEqual(final.quests.map(quest => [quest.status, quest.result?.success, quest.result?.failCount]))
+    })
+
+    it("shows players the same view of a saved state as of its upgrade", () => {
+        for (const seat of [undefined, 0, 1, 2, 3, 4, 5, 6]) {
+            expect(getPlayerView(midQuest, seat)).toEqual(getPlayerView(upgradeState(midQuest), seat))
+        }
+        expect(getPendingActions(midQuest)).toEqual(getPendingActions(upgradeState(midQuest)))
+    })
+})
+
+describe("upgradeState", () => {
+    it("records version 2 cards by kind", () => {
+        const upgraded = upgradeState(midQuest)
+        expect(upgraded.version).toBe(STATE_VERSION)
+        expect(upgraded.quests[2].pendingCards).toEqual([{ player: 3, card: "success" }, { player: 5, card: "fail" }])
+        expect(upgraded.quests[1].result).toEqual({ success: true, failCount: 0, cards: ["success", "success", "success"], excalibur: { target: 4, originalCard: "fail" } })
+    })
+
+    it("leaves the given state alone, and current states as they are", () => {
+        const snapshot = JSON.stringify(midQuest)
+        upgradeState(midQuest)
+        expect(JSON.stringify(midQuest)).toBe(snapshot)
+        const current = upgradeState(midQuest)
+        expect(upgradeState(current)).toBe(current)
+    })
+
+    it("rejects anything else", () => {
+        expectAvalonError(() => upgradeState({ ...midQuest, version: 1 } as never), "INVALID_STATE")
+        expectAvalonError(() => upgradeState(null as never), "INVALID_STATE")
+        expectAvalonError(() => getPlayerView({ version: 4 } as never), "INVALID_STATE")
+    })
+})

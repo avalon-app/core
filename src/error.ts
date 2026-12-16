@@ -21,6 +21,8 @@ export type AvalonErrorCode =
     | "DUPLICATE_TEAM_MEMBER"
     // Quest
     | "GOOD_MUST_SUCCEED"
+    | "INVALID_QUEST_CARD"
+    | "CARD_NOT_PLAYABLE"
     // Excalibur
     | "EXCALIBUR_DISABLED"
     | "EXCALIBUR_HOLDER_REQUIRED"
@@ -28,6 +30,8 @@ export type AvalonErrorCode =
     | "INVALID_EXCALIBUR_TARGET"
     // Lady of the Lake
     | "INVALID_LADY_OF_THE_LAKE_TARGET"
+    // Recruitment
+    | "INVALID_RECRUITMENT_TARGET"
     // Assassination
     | "INVALID_ASSASSINATION_TARGET"
 

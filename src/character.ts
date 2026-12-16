@@ -5,7 +5,10 @@ export type Alignment = "good" | "evil"
 
 /**
  * Every character supported by the engine, keyed by its stable identifier, with its starting alignment.
- * Lancelots may switch alignment during the game (see `Rule.lancelot`); use `getAlignment` for the current one.
+ * Lancelots may switch alignment during the game (see `Rule.lancelot`), and a recruited untrustworthy servant turns
+ * evil; use `getAlignment` for the current one.
+ *
+ * What a character can do is not stored here: the engine applies it (see `getPlayableCards`, `getPlayerView`).
  */
 export const CHARACTERS = {
     merlin: { alignment: "good" },
@@ -18,6 +21,17 @@ export const CHARACTERS = {
     mordred: { alignment: "evil" },
     minion: { alignment: "evil" },
     lancelotEvil: { alignment: "evil" },
+    // Big Box characters
+    /** Learns the first leader's alignment at the start of the game. */
+    cleric: { alignment: "good" },
+    /** Appears evil to Merlin and knows the assassin. Good may lose him to evil in the recruitment stage. */
+    untrustworthyServant: { alignment: "good" },
+    /** Must play a fail card on every quest. */
+    lunatic: { alignment: "evil" },
+    /** May only play fail cards on the first three quests. */
+    brute: { alignment: "evil" },
+    /** Is revealed to everyone once two quests have failed. */
+    revealer: { alignment: "evil" },
 } as const satisfies Record<string, { readonly alignment: Alignment }>
 
 /**
@@ -29,7 +43,8 @@ export type CharacterKey = keyof typeof CHARACTERS
  * Characters that may appear at most once in a game. The others (loyal servants, minions) may repeat.
  */
 export const UNIQUE_CHARACTERS: readonly CharacterKey[] = [
-    "merlin", "percival", "lancelotGood", "morgana", "assassin", "oberon", "mordred", "lancelotEvil"
+    "merlin", "percival", "lancelotGood", "morgana", "assassin", "oberon", "mordred", "lancelotEvil",
+    "cleric", "untrustworthyServant", "lunatic", "brute", "revealer",
 ]
 
 /**

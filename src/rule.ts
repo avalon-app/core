@@ -1,4 +1,4 @@
-import { CHARACTERS, CharacterKey, isCharacterKey, UNIQUE_CHARACTERS } from './character';
+import { Alignment, CHARACTERS, CharacterKey, isCharacterKey, UNIQUE_CHARACTERS } from './character';
 import { AvalonError } from './error';
 
 /**
@@ -242,4 +242,105 @@ export const validateRule = (rule: Rule): void => {
             invalid("visibilityCharacter", "visibility rules contain unknown characters", { id: visibilityRule.id })
         }
     }
+}
+
+/**
+ * Changes for `withCharacters`.
+ */
+export type CharacterChanges = {
+    /** Characters to bring into play. */
+    readonly add: readonly CharacterKey[]
+    /**
+     * Characters to take out, as many good and as many evil ones as `add` brings in. When omitted, each evil
+     * character added replaces a minion and each good one a loyal servant.
+     */
+    readonly remove?: readonly CharacterKey[]
+}
+
+/** The visibility rules (by id) a Big Box character joins when `withCharacters` adds it. */
+const JOINED_VISIBILITY: Partial<Record<CharacterKey, { readonly viewerOf: readonly string[]; readonly visibleIn: readonly string[] }>> = {
+    lunatic: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    brute: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    revealer: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    // Merlin sees him as evil; evil players do not know him.
+    untrustworthyServant: { viewerOf: [], visibleIn: ["merlinSeesEvil"] },
+}
+
+const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant", evil: "minion" }
+
+/**
+ * Returns a copy of a rule with characters swapped in, keeping the number of good and evil players. It also
+ * updates the visibility rules for the added characters:
+ *
+ * - the lunatic, brute and revealer join `merlinSeesEvil` and `evilSeesEvil` like a minion;
+ * - the untrustworthy servant joins `merlinSeesEvil`, and `untrustworthyServantSeesAssassin` shows him
+ *   `rule.assassin` (so set `assassin` first if you change it).
+ *
+ * Only rules with those ids are touched, so custom visibility rules stay as they are.
+ *
+ * ```typescript
+ * withCharacters(createRule(8), { add: ["cleric", "lunatic"] }) // replaces a loyal servant and the minion
+ * withCharacters(createRule(7), { add: ["lunatic"], remove: ["oberon"] })
+ * ```
+ *
+ * @throws {AvalonError} `INVALID_RULE`: `details.reason` is `unknownCharacter`, `noReplaceableCharacter` (nothing
+ * left to replace: pass `remove`), `removedCharacterNotInPlay`, `alignmentCountChanged`, or any reason from
+ * `validateRule`, which the result goes through.
+ */
+export const withCharacters = (rule: Rule, changes: CharacterChanges): Rule => {
+    const invalid = (reason: string, message: string, details?: Record<string, unknown>): never => {
+        throw new AvalonError("INVALID_RULE", `Invalid rule: ${message}`, { reason, ...details })
+    }
+    const { add, remove } = changes
+    const unknownCharacters = [...add, ...(remove ?? [])].filter(key => !isCharacterKey(key))
+    if (unknownCharacters.length) {
+        invalid("unknownCharacter", "characters contain unknown keys", { unknownCharacters })
+    }
+
+    const characters = [...rule.characters]
+    const removable = remove ? [...remove] : undefined
+    for (const character of add) {
+        const alignment = CHARACTERS[character].alignment
+        let replaced: CharacterKey | undefined
+        if (removable) {
+            const index = removable.findIndex(key => CHARACTERS[key].alignment === alignment)
+            if (index === -1) {
+                invalid("alignmentCountChanged", "remove must take out as many good and evil characters as add brings in", { add, remove })
+            }
+            replaced = removable.splice(index, 1)[0]
+        } else {
+            replaced = GENERIC_CHARACTER[alignment]
+        }
+        const seat = characters.indexOf(replaced as CharacterKey)
+        if (seat === -1) {
+            if (removable) {
+                invalid("removedCharacterNotInPlay", "a character to remove is not in play", { character: replaced })
+            }
+            invalid("noReplaceableCharacter", `no ${replaced} left to replace; name the characters to take out in remove`, { character, replaces: replaced })
+        }
+        characters[seat] = character
+    }
+    if (removable && removable.length) {
+        invalid("alignmentCountChanged", "remove must take out as many good and evil characters as add brings in", { add, remove })
+    }
+
+    const visibility = rule.visibility.map(cloneVisibilityRule) as { id: string; viewers: CharacterKey[]; visible: CharacterKey[]; revealCharacter?: CharacterKey[] }[]
+    for (const character of add) {
+        const joined = JOINED_VISIBILITY[character]
+        visibility.forEach(visibilityRule => {
+            if (joined?.viewerOf.includes(visibilityRule.id) && !visibilityRule.viewers.includes(character)) {
+                visibilityRule.viewers.push(character)
+            }
+            if (joined?.visibleIn.includes(visibilityRule.id) && !visibilityRule.visible.includes(character)) {
+                visibilityRule.visible.push(character)
+            }
+        })
+        if (character === "untrustworthyServant" && !visibility.some(visibilityRule => visibilityRule.id === "untrustworthyServantSeesAssassin")) {
+            visibility.push({ id: "untrustworthyServantSeesAssassin", viewers: ["untrustworthyServant"], visible: [rule.assassin] })
+        }
+    }
+
+    const result: Rule = { ...JSON.parse(JSON.stringify(rule)), characters, visibility }
+    validateRule(result)
+    return result
 }

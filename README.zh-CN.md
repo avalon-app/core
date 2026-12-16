@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女、王者之剑、兰斯洛特变体和刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
+一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女、王者之剑、兰斯洛特变体、大盒版角色和刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
 
 - **包名**：`@avalon-app/core`
 - **许可证**：MIT
@@ -21,9 +21,10 @@ pnpm add @avalon-app/core
 - **5–12 人规则预设**（11、12 人仅支持兰斯洛特规则），并可校验手写规则。
 - **纯函数、不可变的 reducer**：`applyAction(state, action)` 返回新状态；非法操作抛出 `AvalonError`，不改动任何状态。
 - **自包含、可 JSON 序列化的状态**：对局自带一份规则副本，可直接存储、网络传输与恢复。
-- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、刺客）；好人不能出失败牌。
+- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、刺客），并且只能出其角色允许的任务牌（`getPlayableCards`）。
 - **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属，以及湖中仙女和王者之剑的私密结果。
 - **可选模块**：湖中仙女、王者之剑、三种兰斯洛特变体、提前刺杀。
+- **大盒版角色**：牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者，用 `withCharacters` 放进预设。大盒版的模块（盗贼、术士、信使、剧情牌）在后续版本加入。
 - **可注入随机源**：默认不可预测（Web Crypto），测试与回放可使用带种子的随机源。
 
 ## 快速开始
@@ -43,8 +44,8 @@ for (let player = 0; player < rule.numberOfPlayers; player++) {
 }
 
 // 队员出任务牌
-game = applyAction(game, { type: "playQuestCard", player: 0, success: true });
-game = applyAction(game, { type: "playQuestCard", player: 1, success: true });
+game = applyAction(game, { type: "playQuestCard", player: 0, card: "success" });
+game = applyAction(game, { type: "playQuestCard", player: 1, card: "success" });
 
 getPendingActions(game); // [{ type: "proposeTeam", players: [<下一任队长>] }]
 getPlayerView(game, 3);  // 3 号座位有权知道的全部信息——发给他的客户端
@@ -71,7 +72,7 @@ function onPlayerMove(seat: number, move: GameAction) {
 }
 ```
 
-持久化的对局带有 `state.version`，加载前请与导出的 `STATE_VERSION` 比对。
+持久化的对局带有 `state.version`。引擎读取当前的 `STATE_VERSION`（3）以及 2.0、2.1 保存的版本 2：`applyAction` 和 `getPlayerView` 会自动升级版本 2 的状态；如果你要直接读状态里的字段，可以先调用 `upgradeState(state)`。
 
 ## 游戏流程
 
@@ -82,7 +83,8 @@ function onPlayerMove(seat: number, move: GameAction) {
 | `quest` | `playQuestCard`（以及提前的 `useExcalibur`） | 每位队员各一次（持剑人此时即可做决定） |
 | `excalibur` | `useExcalibur` | 王者之剑持有者，仅当最后一张牌打出时他还没做决定 |
 | `ladyOfTheLake` | `useLadyOfTheLake` | 湖中仙女持有者 |
-| `assassination` | `assassinate` | 刺客 |
+| `recruitment` | `recruit` | 刺客（仅当不可信的仆人在场） |
+| `assassination` | `assassinate` | 刺客，或被招揽后的不可信的仆人 |
 | `ended` | — | 见 `state.result` |
 
 ```
@@ -91,7 +93,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
       └── 下一任队长 ◄─────┴─ 否决（达到组队次数上限 ─► ended，坏人胜）
                                                                 │
       失败 3 个任务 ──────────────────────────────────────────► ended，坏人胜
-      成功 3 个任务 ─► assassination ─► ended（刺中梅林：坏人胜 · 刺空：好人胜）
+      成功 3 个任务 ─►（recruitment）─► assassination ─► ended（刺中梅林：坏人胜 · 刺空：好人胜）
       其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake）─► 下一个任务、下一任队长 ─► teamBuilding
 ```
 
@@ -105,9 +107,10 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | --- | --- | --- |
 | `proposeTeam` | `members`、`excaliburHolder?` | 座位不可重复，人数必须等于该任务的队伍人数。启用王者之剑时，队长必须把剑交给另一名队员。 |
 | `voteTeam` | `approve` | 所有人投完后，严格过半数即通过。 |
-| `playQuestCard` | `success` | 好人必须出 `true`。 |
+| `playQuestCard` | `card` | 该座位能出的一张牌（见[任务牌](#任务牌)）。2.x 的写法 `success: true / false` 照样可用，等同于 `"success"` / `"fail"`。 |
 | `useExcalibur` | `target`（座位或 `null`） | 持剑人翻转另一名队员的牌，传 `null` 表示放弃。可以在 `quest` 阶段、队员出牌的同时提前决定：决定会保密，并在最后一张牌打出时生效，跳过 `excalibur` 阶段。 |
 | `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者。 |
+| `recruit` | `target` | 刺客猜谁是不可信的仆人。猜对了，他变成坏人，并代替刺客去刺杀。 |
 | `assassinate` | `target` | 刺中梅林则坏人胜，刺空则好人胜。 |
 
 ## 查询函数
@@ -119,9 +122,11 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | 正在进行的任务（无则为 `undefined` / `-1`）。 |
 | `getCurrentTeam(state)` | 正在投票或正在执行任务的队伍。 |
 | `getScore(state)` | `{ succeeded, failed }`。 |
-| `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换）。 |
+| `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换；被招揽的不可信的仆人算坏人）。 |
 | `areLancelotsSwitched(state)` | 两位兰斯洛特当前是否处于转换状态。 |
-| `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。 |
+| `getPlayableCards(state, seat)` | 该座位此刻能出的牌；不在队里或已经出过牌时为空。引擎校验 `playQuestCard` 用的是同一份结果。 |
+| `getLegacyQuestCards(result)` | 把任务结果的牌按 2.x 的布尔值读出来（见[从 2.1 升级](#从-21-升级)）。 |
+| `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。不可信的仆人被招揽后，`getAssassinSeat` 返回他的座位。 |
 
 ## 规则
 
@@ -156,14 +161,48 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `rule2` | 7 张洗混的牌（2 张转换 / 5 张不转换），取前 5 张。从第 1 个任务起，每个任务开始时翻一张。 |
 | `rule3` | 兰斯洛特从不转换阵营，但开局时可以互相看到。 |
 
+### 大盒版角色
+
+| 角色 | 阵营 | 能力 |
+| --- | --- | --- |
+| `cleric` 牧师 | 好人 | 开局得知第一任队长的阵营（`PlayerView.startInfo`）。 |
+| `untrustworthyServant` 不可信的仆人 | 好人 | 梅林把他看成坏人；他知道刺客是谁。好人完成 3 个任务后，刺客可以招揽他（`recruit`），猜中则他变成坏人并由他刺杀。 |
+| `lunatic` 疯子 | 坏人 | 每个任务都必须出失败牌。 |
+| `brute` 莽夫 | 坏人 | 只有前 3 个任务能出失败牌。 |
+| `revealer` 揭示者 | 坏人 | 第 2 个任务失败后向所有人亮明身份（`PlayerView.revealer`）。 |
+
+规则书建议 7 人以上使用，引擎不强制。用 `withCharacters` 把它们放进预设，好人、坏人人数不变，可见性规则也会一并补上：
+
+```typescript
+withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // 顶掉一个忠臣和爪牙
+withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
+```
+
+不传 `remove` 时，坏人角色顶掉爪牙，好人角色顶掉忠臣。不可信的仆人看到的是 `rule.assassin`，如果要换刺客，请在加他之前改好 `assassin`。
+
+### 任务牌
+
+任务牌按种类记录（`QuestCardKind`），每种怎么算见 `QUEST_CARDS`：
+
+| 牌 | 算作 | 谁能出 |
+| --- | --- | --- |
+| `success` | 成功 | 除疯子外所有人 |
+| `fail` | 失败 | 坏人（莽夫只限第 1–3 个任务） |
+| `rogueSuccess`、`rogueFail` | 成功、失败 | 留给盗贼模块 |
+| `magic` | 不算成败，单数张反转结果 | 留给术士模块 |
+| `goodMessage`、`evilMessage` | 成功、失败 | 留给信使模块 |
+
+算作失败的牌达到 `failsRequired` 张时任务失败。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序排列，不会暴露谁出了哪张。
+
 ### 可见性规则
 
 | `id` | 查看者 | 能看到 |
 | --- | --- | --- |
-| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德） |
+| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、不可信的仆人 |
 | `percivalSeesMerlinAndMorgana` | 派西维尔 | 梅林与莫甘娜，但分不清谁是谁 |
-| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙 | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦 |
+| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦和不可信的仆人 |
 | `lancelotsSeeEachOther` | 两位兰斯洛特（仅 `rule3`） | 彼此 |
+| `untrustworthyServantSeesAssassin` | 不可信的仆人（由 `withCharacters` 加入） | `rule.assassin` 那个角色 |
 
 可以用 `id` 来做提示文案的本地化。
 
@@ -177,6 +216,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 - 在 `quest` 阶段提前做出的王者之剑决定只对持剑人可见（`pendingExcaliburTarget`）；其他玩家无法得知持剑人是否已做决定。
 - 游戏结束后，`players` 公开所有人的身份。
 - 启用提前刺杀时，只有刺客本人会被告知可以刺杀。
+- `playableCards` 在查看者还要出牌时列出他能出的牌；`startInfo` 是牧师得知的第一任队长阵营，只给牧师。
+- 揭示者（`revealer`）和刺客的招揽结果（`recruitment`）是公开的。
 
 不传 `seat` 即为观众视图。
 
@@ -200,23 +241,40 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `UNSUPPORTED_PLAYER_COUNT` | `createRule` 没有该人数 / 兰斯洛特组合的预设。 |
 | `INVALID_CHARACTERS` | `createGame` 的 `characters` 不是 `rule.characters` 的排列。 |
 | `INVALID_FIRST_LEADER` | `createGame` 的 `firstLeader` 不是合法座位。 |
-| `INVALID_STATE` | 状态缺失，或其版本与 `STATE_VERSION` 不一致。 |
+| `INVALID_STATE` | 状态缺失，或其版本既不是 `STATE_VERSION` 也不是 2。 |
 | `UNKNOWN_ACTION` | 未知的操作 `type`。 |
 | `INVALID_STAGE` | 当前阶段不允许该操作（`details.expected`、`details.actual`）。 |
 | `INVALID_PLAYER` | 执行者座位（或传给查询函数的座位）不存在。 |
 | `PLAYER_CANNOT_ACT` | 该座位此刻无权执行该操作（`details.allowed`）。 |
 | `ALREADY_ACTED` | 该玩家已经投过票、出过牌，或已做出王者之剑决定。 |
-| `INVALID_VOTE` | 投票或任务牌不是布尔值。 |
+| `INVALID_VOTE` | 投票，或用 `success` 表示的任务牌，不是布尔值。 |
 | `INVALID_TEAM_SIZE` | 队伍人数与该任务要求不符。 |
 | `INVALID_TEAM_MEMBER` | 某个队员不是合法座位。 |
 | `DUPLICATE_TEAM_MEMBER` | 同一座位在队伍中出现两次。 |
 | `GOOD_MUST_SUCCEED` | 好人试图出失败牌。 |
+| `INVALID_QUEST_CARD` | `card` 不是 `QuestCardKind`，或 `card` 和 `success` 对不上。 |
+| `CARD_NOT_PLAYABLE` | 该座位在这个任务上不能出这张牌（`details.playable`）。 |
 | `EXCALIBUR_DISABLED` | 未启用王者之剑的对局中指定了持剑人，或发送了 `useExcalibur`。 |
 | `EXCALIBUR_HOLDER_REQUIRED` | 启用了王者之剑，但提名时没有指定持剑人。 |
 | `INVALID_EXCALIBUR_HOLDER` | 持剑人不是队员，或是队长本人。 |
 | `INVALID_EXCALIBUR_TARGET` | 目标不是另一名队员。 |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | 目标不是合法座位，或是持有者本人 / 曾经的持有者。 |
+| `INVALID_RECRUITMENT_TARGET` | 目标不是合法座位，或是刺客本人。 |
 | `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人。 |
+
+## 从 2.1 升级
+
+2.2 把任务牌改成按种类记录，有几处形状变了。2.1 保存的对局照样能用（见[推荐架构](#推荐架构)）。
+
+| 2.1 | 2.2 |
+| --- | --- |
+| `STATE_VERSION` 为 2 | 3；版本 2 的状态照样读取，并自动升级（`upgradeState`） |
+| `QuestResult.cards: boolean[]`（`QuestView` 里同样） | `QuestCardKind[]`；`getLegacyQuestCards(result)` 返回原来的 `boolean[]`，标准局结果完全一致 |
+| `excalibur.originalCard: boolean` | `QuestCardKind`（`"success"` / `"fail"`） |
+| `QuestCard { player, success }`（`pendingCards`） | `QuestCard { player, card }` |
+| `playQuestCard { success }` | `playQuestCard { card }`；`success` 照收 |
+
+升级前，先把读 `cards` 的代码换成 `getLegacyQuestCards`（或直接读种类）。
 
 ## 从 1.x 迁移
 
@@ -265,14 +323,16 @@ pnpm build      # 使用 tsup 打包（cjs + esm + d.ts）
 ```
 src/
   index.ts      # 公共导出
-  rule.ts       # 预设、createRule、validateRule、可见性规则
+  rule.ts       # 预设、createRule、withCharacters、validateRule、可见性规则
   character.ts  # 角色目录
+  card.ts       # 任务牌种类和计数方式
   game.ts       # createGame
   actions.ts    # applyAction：所有操作及其校验
   selectors.ts  # 只读查询
   view.ts       # 按玩家投影的视图
   internal.ts   # 共享的状态转换
   types.ts      # 状态与操作类型
+  upgrade.ts    # upgradeState：升级旧版本保存的状态
   random.ts     # 随机源与洗牌
   error.ts      # AvalonError
 tests/          # Jest 测试

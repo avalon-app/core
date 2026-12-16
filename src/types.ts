@@ -1,10 +1,15 @@
+import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
 import { Rule } from './rule';
 
 /**
  * Bumped whenever the shape of `GameState` changes incompatibly, so persisted games can be detected and migrated.
+ *
+ * - 3: quest cards are recorded by kind (`QuestCardKind`) instead of `success: boolean`.
+ *
+ * The engine still accepts version 2 states (from 2.0 and 2.1) and upgrades them; see `upgradeState`.
  */
-export const STATE_VERSION = 2
+export const STATE_VERSION = 3
 
 /**
  * The phase the game is in, i.e. which action it is waiting for.
@@ -15,10 +20,13 @@ export const STATE_VERSION = 2
  *   their decision (`useExcalibur`); it stays secret until the quest resolves.
  * - `excalibur`: every card is in but the Excalibur holder has not decided yet (`useExcalibur`).
  * - `ladyOfTheLake`: the Lady of the Lake holder examines a player (`useLadyOfTheLake`).
- * - `assassination`: good won three quests; the assassin names Merlin (`assassinate`).
+ * - `recruitment`: good won three quests and the untrustworthy servant is in play; the assassin guesses who he is
+ *   (`recruit`) before the assassination.
+ * - `assassination`: good won three quests; the assassin — or the recruited untrustworthy servant — names Merlin
+ *   (`assassinate`).
  * - `ended`: see `GameState.result`.
  */
-export type Stage = "teamBuilding" | "teamVote" | "quest" | "excalibur" | "ladyOfTheLake" | "assassination" | "ended"
+export type Stage = "teamBuilding" | "teamVote" | "quest" | "excalibur" | "ladyOfTheLake" | "recruitment" | "assassination" | "ended"
 
 /**
  * A proposed team and the vote on it.
@@ -38,21 +46,25 @@ export type Team = {
  */
 export type QuestCard = {
     readonly player: number
-    readonly success: boolean
+    readonly card: QuestCardKind
 }
 
 export type QuestStatus = "pending" | "active" | "succeeded" | "failed"
 
 export type QuestResult = {
     readonly success: boolean
+    /** How many cards count as fails (see `QUEST_CARDS`). */
     readonly failCount: number
-    /** The revealed cards without seats, successes first, after any Excalibur switch. */
-    readonly cards: readonly boolean[]
+    /**
+     * The revealed cards without seats, in the fixed `QUEST_CARDS` order (successes first), after any Excalibur
+     * switch. `getLegacyQuestCards` gives the 2.x `boolean[]` reading.
+     */
+    readonly cards: readonly QuestCardKind[]
     /** Present when the Excalibur holder switched a card. */
     readonly excalibur?: {
         readonly target: number
         /** The target's card before it was switched — known only to the Excalibur holder. */
-        readonly originalCard: boolean
+        readonly originalCard: QuestCardKind
     }
 }
 
@@ -94,6 +106,30 @@ export type LancelotDeck = {
     readonly revealed: number
 }
 
+/**
+ * Something one seat learns at the start of the game besides the visibility rules.
+ *
+ * - `clericSeesFirstLeader`: the cleric learns the first leader's alignment.
+ */
+export type StartInfo = {
+    readonly id: "clericSeesFirstLeader"
+    /** The seat who learns it. */
+    readonly viewer: number
+    /** The seat it is about. */
+    readonly seat: number
+    readonly alignment: Alignment
+}
+
+/**
+ * The assassin's guess in the recruitment stage.
+ */
+export type Recruitment = {
+    readonly assassin: number
+    readonly target: number
+    /** Whether the target is the untrustworthy servant. If so he turns evil and performs the assassination. */
+    readonly recruited: boolean
+}
+
 export type WinReason =
     | "threeQuestsFailed"
     | "teamProposalLimitReached"
@@ -123,6 +159,15 @@ export type GameState = {
     readonly quests: readonly Quest[]
     readonly lancelotDeck?: LancelotDeck
     readonly ladyOfTheLake?: LadyOfTheLakeState
+    /** Private start-of-game information (see `StartInfo`). Absent when nobody gets any. */
+    readonly startInfo?: readonly StartInfo[]
+    /** The revealer, once two quests have failed (public). */
+    readonly revealer?: {
+        readonly seat: number
+        /** Index of the quest whose failure revealed them. */
+        readonly afterQuest: number
+    }
+    readonly recruitment?: Recruitment
     readonly assassination?: {
         readonly assassin: number
         readonly target: number
@@ -136,13 +181,19 @@ export type GameState = {
 export type GameAction =
     | { readonly type: "proposeTeam"; readonly player: number; readonly members: readonly number[]; readonly excaliburHolder?: number }
     | { readonly type: "voteTeam"; readonly player: number; readonly approve: boolean }
-    | { readonly type: "playQuestCard"; readonly player: number; readonly success: boolean }
+    /**
+     * Give `card`. The 2.x form `success: boolean` is still accepted and means `"success"` / `"fail"`; when both are
+     * given they must agree.
+     */
+    | { readonly type: "playQuestCard"; readonly player: number; readonly card?: QuestCardKind; readonly success?: boolean }
     /**
      * `target: null` declines to use Excalibur. Accepted during `quest` (decided early, kept secret, applied when the
      * last card is played) and during `excalibur`.
      */
     | { readonly type: "useExcalibur"; readonly player: number; readonly target: number | null }
     | { readonly type: "useLadyOfTheLake"; readonly player: number; readonly target: number }
+    /** The assassin guesses who the untrustworthy servant is. */
+    | { readonly type: "recruit"; readonly player: number; readonly target: number }
     | { readonly type: "assassinate"; readonly player: number; readonly target: number }
 
 export type GameActionType = GameAction["type"]

@@ -211,6 +211,7 @@ withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                  
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
+withCharacters(createRule(8), { add: ["sorcererGood"] });                          // or just one sorcerer
 withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // or just one rogue
 withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "messengerEvil"], messengerSeniorSeesJunior: true });
 ```
@@ -231,7 +232,7 @@ The cleric's start-of-game check is a loyalty check too: a troublemaker first le
 
 ### Sorcerers and Rogues
 
-**Sorcerers** (`sorcererGood`, `sorcererEvil`, always both — `validateRule` rejects one alone with `details.reason` `"sorcererCharacters"`): both may play `magic` instead of `success`; the evil sorcerer may not play `fail`. An odd number of magic cards reverses a quest's result (one fail + one magic succeeds; one fail + two magic fails; one magic alone fails). The optional rule where the evil sorcerer does not reveal himself is `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`: he stays out of what `evilSeesEvil` shows, but still sees his team, and Merlin still sees him.
+**Sorcerers** (`sorcererGood`, `sorcererEvil`, one or both — since 2.6.1 either may be played alone): each may play `magic` instead of `success`; the evil sorcerer may not play `fail`. An odd number of magic cards reverses a quest's result (one fail + one magic succeeds; one fail + two magic fails; one magic alone fails). The optional rule where the evil sorcerer does not reveal himself is `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`: he stays out of what `evilSeesEvil` shows, but still sees his team, and Merlin still sees him.
 
 **Rogues** (`rogueGood`, `rogueEvil`, one or both):
 
@@ -288,7 +289,7 @@ Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each 
 | `success` | success | everyone but the lunatic |
 | `fail` | fail | evil players (the brute only on quests 1–3) |
 | `rogueSuccess`, `rogueFail` | success, fail | the good rogue, the evil rogue — not while holding the watch token |
-| `magic` | neither; an odd number reverses the result | both sorcerers |
+| `magic` | neither; an odd number reverses the result | the sorcerers |
 | `goodMessage`, `evilMessage` | success, fail | the good messengers (two each per game), the evil messenger |
 
 A quest resolves in this order: Excalibur switches a card; the ambush sets one aside; the cards that count as fails are counted against `failsRequired`, with the messengers' aid on the fifth quest taking one away or adding one; an odd number of magic cards then reverses the result. `QuestResult.cards` lists the counted cards in the `QUEST_CARDS` order, so it never tells who played what. `getLegacyQuestCards` reads messages as the success or fail they count as.

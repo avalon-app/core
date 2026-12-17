@@ -211,6 +211,7 @@ withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                  
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
+withCharacters(createRule(8), { add: ["sorcererGood"] });                          // 术士可以只放一个
 withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // 也可以只放一个盗贼
 withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "messengerEvil"], messengerSeniorSeesJunior: true });
 ```
@@ -231,7 +232,7 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 
 ### 术士和盗贼
 
-**术士**（`sorcererGood`、`sorcererEvil`，两个一起放；只放一个时 `validateRule` 拒绝，`details.reason` 为 `"sorcererCharacters"`）：两个术士都能出 `magic` 代替 `success`，红方术士不能出 `fail`。魔法牌是单数张时反转任务结果（1 失败 + 1 魔法 = 成功；1 失败 + 2 魔法 = 失败；只有 1 魔法 = 失败）。可选规则「红方术士开局不亮明身份」写成 `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`：`evilSeesEvil` 里看不到他，但他仍然认识队友，梅林也仍然看得到他。
+**术士**（`sorcererGood`、`sorcererEvil`，可以只放一个；2.6.1 起不必两个一起放）：术士能出 `magic` 代替 `success`，红方术士不能出 `fail`。魔法牌是单数张时反转任务结果（1 失败 + 1 魔法 = 成功；1 失败 + 2 魔法 = 失败；只有 1 魔法 = 失败）。可选规则「红方术士开局不亮明身份」写成 `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`：`evilSeesEvil` 里看不到他，但他仍然认识队友，梅林也仍然看得到他。
 
 **盗贼**（`rogueGood`、`rogueEvil`，可以只放一个）：
 
@@ -288,7 +289,7 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 | `success` | 成功 | 除疯子外所有人 |
 | `fail` | 失败 | 坏人（莽夫只限第 1–3 个任务） |
 | `rogueSuccess`、`rogueFail` | 成功、失败 | 蓝方盗贼、红方盗贼，拿着监视标记时不能出 |
-| `magic` | 不算成败，单数张反转结果 | 两个术士 |
+| `magic` | 不算成败，单数张反转结果 | 术士 |
 | `goodMessage`、`evilMessage` | 成功、失败 | 蓝方信使（每人整局 2 封）、红方信使 |
 
 任务按这个顺序结算：王者之剑换牌；设伏抽走一张；数算作失败的牌，对照 `failsRequired`，第 5 个任务的信使援助在这里撤掉或加上一张失败；最后魔法牌是单数张时反转结果。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序列出计入的牌，不会暴露谁出了哪张。`getLegacyQuestCards` 把信件按它算作的成功或失败读出来。

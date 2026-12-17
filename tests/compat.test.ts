@@ -1,10 +1,11 @@
 import {
-    applyAction, createGame, GameAction, GameState, getLegacyQuestCards, getPendingActions, getPlayerView, Rule,
-    STATE_VERSION, upgradeState
+    applyAction, createGame, GameAction, GameState, getLegacyQuestCards, getMessageTokens, getPendingActions, getPlayerView,
+    getRogueTokens, getWinners, Rule, STATE_VERSION, upgradeState
 } from "../src"
 import fixture from "./fixtures/state-2.1.0.json"
 import fixture220 from "./fixtures/state-2.2.0.json"
 import fixture230 from "./fixtures/state-2.3.0.json"
+import fixture240 from "./fixtures/state-2.4.0.json"
 import { expectAvalonError } from "./helpers"
 
 // A 7-player game with Lady of the Lake and Excalibur, played and saved by 2.1.0 (state version 2).
@@ -100,6 +101,39 @@ describe("compatibility with 2.3.0", () => {
         ])
         expect(getPlayerView(midQuest, 2).loyaltyChecks).toEqual(final.loyaltyChecks!.slice(0, 1))
         expect(getPlayerView(midQuest, 3).loyaltyChecks).toEqual([{ source: "ladyOfTheLake", viewer: 7, target: 2 }])
+    })
+})
+
+describe("compatibility with 2.4.0", () => {
+    // A 10-player Big Box game with both sorcerers (the evil one hidden), both rogues, the Lady of the Lake using
+    // loyalty cards and Excalibur, played and saved by 2.4.0 (built from the v2.4.0 tag). Good wins after the fifth
+    // quest: a partial victory for the good rogue.
+    const rule = fixture240.rule as Rule
+    const actions = fixture240.actions as GameAction[]
+    const midQuest = fixture240.midQuest as unknown as GameState
+    const final = fixture240.final as unknown as GameState
+
+    it("plays the same game from the same moves", () => {
+        const start = createGame(rule, { characters: rule.characters, firstLeader: 0 })
+        expect(replay(start, actions.slice(0, fixture240.midQuestAfter))).toEqual(midQuest)
+        expect(replay(start, actions)).toEqual(final)
+    })
+
+    it("carries on a game saved by 2.4.0 in the middle of a quest", () => {
+        expect(midQuest.quests[2].pendingCards).toEqual([{ player: 2, card: "magic" }])
+        expect(replay(midQuest, actions.slice(fixture240.midQuestAfter))).toEqual(final)
+    })
+
+    it("reads the same results", () => {
+        expect(rule).not.toHaveProperty("ambush")
+        expect(final.result).toEqual({ winner: "good", reason: "assassinationMissed", partialWinner: 3 })
+        expect(getWinners(final)).toEqual([0, 1, 2, 3, 4, 5])
+        expect(getRogueTokens(final)).toEqual({ rogueSuccess: 2, rogueFail: 1 })
+        expect(getMessageTokens(final)).toEqual({ goodMessage: 0, evilMessage: 0 })
+        expect(final.quests[2].result).toEqual({
+            success: false, failCount: 1, cards: ["success", "success", "success", "fail"], excalibur: { target: 2, originalCard: "magic" },
+        })
+        expect(getPlayerView(final, 3)).not.toHaveProperty("goodMessagesLeft")
     })
 })
 

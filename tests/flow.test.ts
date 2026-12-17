@@ -1,6 +1,6 @@
 import {
-    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getPendingActions, getPlayerView, getRogueTokens,
-    getScore, getWinners, LancelotVariant, withCharacters
+    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getMessageTokens, getPendingActions, getPlayerView,
+    getRogueTokens, getScore, getWinners, LancelotVariant, QuestCardKind, withCharacters
 } from "../src"
 import { expectAvalonError, giveWatch, playCards, playKinds, propose, rejectTeam, runQuest, setup, voteAll } from "./helpers"
 
@@ -360,5 +360,86 @@ describe("full Big Box games with sorcerers and rogues (2.4 modules)", () => {
         state = applyAction(state, { type: "assassinate", player: 8, target: 2 })
         expect(state.result).toEqual({ winner: "good", reason: "assassinationMissed", partialWinner: 3 })
         expect(getWinners(state)).toEqual([0, 1, 2, 3, 4, 5])
+    })
+})
+
+describe("full Big Box games with messengers and the ambush (2.5 modules)", () => {
+    // 10 players, leader 0, the ambush (teams of 4, 5, 5, 6, 6), the senior messenger knowing the junior one:
+    // 0 merlin, 1 percival, 2 messengerSenior, 3 messengerJunior, 4 sorcererGood, 5 loyalServant
+    // · 6 sorcererEvil, 7 morgana, 8 assassin, 9 messengerEvil
+    const ten = () => setup(withCharacters(createRule(10, { ambush: true }), {
+        add: ["messengerSenior", "messengerJunior", "messengerEvil", "sorcererGood", "sorcererEvil"],
+        remove: ["loyalServant", "loyalServant", "oberon", "loyalServant", "mordred"],
+        messengerSeniorSeesJunior: true,
+    }))
+    /** Plays a quest whose leader sets aside the card of `aside`. */
+    const quest = (state: GameState, members: number[], aside: number, cards: Record<number, QuestCardKind> = {}) => {
+        const played = playKinds(voteAll(propose(state, members), true), cards)
+        expect(getPendingActions(played)).toEqual([{ type: "ambush", players: [state.leader] }])
+        return applyAction(played, { type: "ambush", player: state.leader, target: aside })
+    }
+
+    it("good wins the fifth quest with the messengers' aid, but the assassin finds both messengers", () => {
+        let state = ten()
+        expect(getPlayerView(state, 2).knownPlayers).toEqual([{ seat: 3, via: "messengerSeniorSeesJunior", character: "messengerJunior" }])
+        expect(getPlayerView(state, 0).knownPlayers.map(known => known.seat)).toEqual([6, 7, 8, 9])
+
+        // Quest 1: both good messengers write; the leader sets aside a plain success.
+        state = quest(state, [0, 2, 3, 5], 5, { 2: "goodMessage", 3: "goodMessage" })
+        expect(state.quests[0].result).toEqual({ success: true, failCount: 0, cards: ["success", "goodMessage", "goodMessage"], ambush: { target: 5, card: "success" } })
+        expect(getPlayerView(state, 0).quests[0].result!.ambush).toEqual({ target: 5, card: "success" })
+
+        // Quest 2: the leader catches the evil message, but Morgana's fail is enough.
+        state = quest(state, [1, 2, 6, 7, 9], 9, { 7: "fail", 9: "evilMessage" })
+        expect(state.quests[1]).toMatchObject({ status: "failed", result: { cards: ["success", "success", "success", "fail"], ambush: { target: 9, card: "evilMessage" } } })
+
+        // Quest 3: the senior messenger's second message.
+        state = quest(state, [0, 1, 2, 3, 4], 0, { 2: "goodMessage" })
+        expect(getMessageTokens(state)).toEqual({ goodMessage: 3, evilMessage: 0 })
+        expect(getPlayerView(state, 2).goodMessagesLeft).toBe(0)
+
+        // Quest 4: two fails are needed and two are played.
+        state = voteAll(propose(state, [2, 5, 6, 7, 8, 9]), true)
+        expect(getPlayerView(state, 2).playableCards).toEqual(["success"])
+        state = playKinds(state, { 7: "fail", 8: "fail" })
+        state = applyAction(state, { type: "ambush", player: 3, target: 2 })
+        expect(getScore(state)).toEqual({ succeeded: 2, failed: 2 })
+
+        // Quest 5: one fail, which the good messages take away.
+        state = quest(state, [0, 1, 3, 4, 5, 7], 0, { 7: "fail" })
+        expect(state.quests[4].result).toEqual({
+            success: true, failCount: 0, cards: ["success", "success", "success", "success", "fail"], ambush: { target: 0, card: "success" }, messengerAid: "good",
+        })
+        expect(state.stage).toBe("assassination")
+
+        state = applyAction(state, { type: "assassinate", player: 8, targets: [3, 2] })
+        expect(state.result).toEqual({ winner: "evil", reason: "messengersAssassinated" })
+        expect(getWinners(state)).toEqual([6, 7, 8, 9])
+        expect(getPlayerView(state, 5).messengerAssassination).toEqual({ assassin: 8, targets: [3, 2] })
+    })
+
+    it("the assassin names the messengers and misses", () => {
+        let state = ten()
+        state = quest(state, [0, 1, 2, 3], 0)
+        state = quest(state, [0, 1, 2, 3, 4], 1, { 3: "goodMessage" })
+        state = quest(state, [0, 1, 2, 3, 4], 2)
+        expect(state.stage).toBe("assassination")
+        state = applyAction(state, { type: "assassinate", player: 8, targets: [2, 5] })
+        expect(state.result).toEqual({ winner: "good", reason: "messengersMissed" })
+        expect(getWinners(state)).toEqual([0, 1, 2, 3, 4, 5])
+    })
+
+    it("the evil messages add a fail to a clean fifth quest", () => {
+        let state = ten()
+        state = quest(state, [0, 1, 5, 9], 5, { 9: "evilMessage" })
+        state = quest(state, [0, 1, 2, 3, 4], 1)
+        state = quest(state, [0, 1, 5, 7, 9], 7, { 9: "evilMessage" })
+        state = quest(state, [0, 1, 2, 3, 4, 5], 3)
+        expect(getScore(state)).toEqual({ succeeded: 2, failed: 2 })
+        expect(getMessageTokens(state)).toEqual({ goodMessage: 0, evilMessage: 2 })
+        state = quest(state, [0, 1, 2, 3, 4, 5], 4)
+        expect(state.quests[4]).toMatchObject({ status: "failed", result: { failCount: 1, messengerAid: "evil" } })
+        expect(state.result).toEqual({ winner: "evil", reason: "threeQuestsFailed" })
+        expect(getWinners(state)).toEqual([6, 7, 8, 9])
     })
 })

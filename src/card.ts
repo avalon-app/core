@@ -42,10 +42,11 @@ export const sortQuestCards = (cards: readonly QuestCardKind[]): QuestCardKind[]
 
 /**
  * Counts the revealed cards of a quest: it fails when at least `failsRequired` cards count as fails, and an odd
- * number of magic cards reverses that.
+ * number of magic cards reverses that. `extraFails` (-1 or 1) is the messengers' aid, which takes a fail away or adds
+ * one before the magic cards are counted.
  */
-export const tallyQuestCards = (cards: readonly QuestCardKind[], failsRequired: number) => {
-    const failCount = cards.filter(card => QUEST_CARDS[card].counts === "fail").length
+export const tallyQuestCards = (cards: readonly QuestCardKind[], failsRequired: number, extraFails = 0) => {
+    const failCount = cards.filter(card => QUEST_CARDS[card].counts === "fail").length + extraFails
     const magicCount = cards.filter(card => card === "magic").length
     const success = (failCount < failsRequired) !== (magicCount % 2 === 1)
     return { success, failCount }

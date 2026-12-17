@@ -48,6 +48,15 @@ export const CHARACTERS = {
      * other evil players do not know him, nor he them.
      */
     rogueEvil: { alignment: "evil" },
+    /**
+     * A good messenger: may play good message cards, two of which may count over the game. Good messages on enough
+     * quests take a fail away from the fifth one; the assassin may name both good messengers instead of Merlin.
+     */
+    messengerSenior: { alignment: "good" },
+    /** The other good messenger, whom the senior messenger may know (optional rule). */
+    messengerJunior: { alignment: "good" },
+    /** May play evil message cards, which on enough quests add a fail to the fifth one. */
+    messengerEvil: { alignment: "evil" },
 } as const satisfies Record<string, { readonly alignment: Alignment }>
 
 /**
@@ -61,7 +70,7 @@ export type CharacterKey = keyof typeof CHARACTERS
 export const UNIQUE_CHARACTERS: readonly CharacterKey[] = [
     "merlin", "percival", "lancelotGood", "morgana", "assassin", "oberon", "mordred", "lancelotEvil",
     "cleric", "untrustworthyServant", "lunatic", "brute", "revealer", "trickster", "troublemaker",
-    "sorcererGood", "sorcererEvil", "rogueGood", "rogueEvil",
+    "sorcererGood", "sorcererEvil", "rogueGood", "rogueEvil", "messengerSenior", "messengerJunior", "messengerEvil",
 ]
 
 /**

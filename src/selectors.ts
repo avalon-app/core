@@ -17,12 +17,14 @@ export const getCurrentQuest = (state: GameState): Quest | undefined => {
     return state.quests.find(quest => quest.status === "active")
 }
 
+const TEAM_STAGES: readonly GameState["stage"][] = ["teamVote", "watch", "quest", "excalibur", "ambush"]
+
 /**
- * The team being voted on, receiving the watch token or carrying out the quest. Undefined while the leader is still
- * choosing.
+ * The team being voted on, receiving the watch token or carrying out the quest (Excalibur and the ambush included).
+ * Undefined while the leader is still choosing.
  */
 export const getCurrentTeam = (state: GameState): Team | undefined => {
-    if (state.stage !== "teamVote" && state.stage !== "watch" && state.stage !== "quest" && state.stage !== "excalibur") {
+    if (!TEAM_STAGES.includes(state.stage)) {
         return undefined
     }
     const quest = getCurrentQuest(state)
@@ -85,6 +87,22 @@ export const getAssassinSeat = (state: GameState): number | undefined => {
     return seat === -1 ? undefined : seat
 }
 
+/** How many good messages each good messenger may have count over a game (messenger module). */
+const GOOD_MESSAGES_PER_MESSENGER = 2
+
+/**
+ * How many more good messages a seat may play: two at first for each good messenger, fewer as his messages count.
+ * Zero for everyone else. Not exported from the package: see `PlayerView.goodMessagesLeft`.
+ */
+export const getGoodMessagesLeft = (state: GameState, seat: number): number => {
+    const character = state.characters[seat]
+    if (character !== "messengerSenior" && character !== "messengerJunior") {
+        return 0
+    }
+    const used = (state.goodMessages ?? []).filter(player => player === seat).length
+    return Math.max(0, GOOD_MESSAGES_PER_MESSENGER - used)
+}
+
 /**
  * The cards a seat may play on a given quest, by character and current alignment. Not exported from the package:
  * `getPlayableCards` is the public form.
@@ -93,6 +111,11 @@ export const getPlayableCardsOnQuest = (state: GameState, seat: number, questInd
     const quest = state.quests[questIndex]
     const watched = quest.teams[quest.teams.length - 1]?.watchTokenHolder === seat
     switch (state.characters[seat]) {
+        case "messengerSenior":
+        case "messengerJunior":
+            return getGoodMessagesLeft(state, seat) > 0 ? ["success", "goodMessage"] : ["success"]
+        case "messengerEvil":
+            return ["success", "fail", "evilMessage"]
         case "sorcererGood":
         case "sorcererEvil":
             return ["success", "magic"]
@@ -124,6 +147,8 @@ export const getPlayableCardsOnQuest = (state: GameState, seat: number, questInd
  * - Sorcerers: `success` or `magic` — the evil one never `fail`.
  * - Rogues: what their side may play, plus their rogue card (`rogueSuccess` for the good rogue, `rogueFail` for the
  *   evil one) unless they hold the watch token.
+ * - Good messengers: `success`, or `goodMessage` until two of their messages have counted.
+ * - The evil messenger: `success`, `fail` or `evilMessage`.
  *
  * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
  */
@@ -204,6 +229,17 @@ export const getRogueTokens = (game: QuestResults): { readonly rogueSuccess: num
 }
 
 /**
+ * The message tokens on the board (messenger module), from a state or a player view: one for each good message
+ * (`goodMessage`) and each evil message (`evilMessage`) among the revealed cards. Public. After the fifth quest's
+ * cards, three good messages or more take a fail away from it and two evil messages or more add one; both cancel out
+ * (see `QuestResult.messengerAid`).
+ */
+export const getMessageTokens = (game: QuestResults): { readonly goodMessage: number; readonly evilMessage: number } => {
+    const count = (card: QuestCardKind) => game.quests.reduce((total, quest) => total + (quest.result?.cards.filter(other => other === card).length ?? 0), 0)
+    return { goodMessage: count("goodMessage"), evilMessage: count("evilMessage") }
+}
+
+/**
  * The seats that won, in seat order; empty until the game has ended. Usually every seat whose final alignment is the
  * winner (Lancelots as switched, a recruited untrustworthy servant evil). After a rogue's solo win, only the rogue
  * (`result.soloWinner`): his own side lost too. A rogue with a partial victory (`result.partialWinner`) is included.
@@ -256,6 +292,11 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
         case "excalibur":
             if (team && team.excaliburHolder !== undefined) {
                 pending.push({ type: "useExcalibur", players: [team.excaliburHolder] })
+            }
+            break
+        case "ambush":
+            if (team) {
+                pending.push({ type: "ambush", players: [team.leader] })
             }
             break
         case "ladyOfTheLake":

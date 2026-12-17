@@ -1,6 +1,6 @@
 import { QUEST_CARDS, QuestCardKind } from './card';
 import { Alignment, CHARACTERS, CharacterKey, isLancelot } from './character';
-import { assertSeat } from './internal';
+import { assertSeat, oppositeAlignment } from './internal';
 import { GameState, PendingAction, Quest, QuestResult, Team } from './types';
 
 /**
@@ -126,6 +126,41 @@ export const getPlayableCards = (state: GameState, seat: number): QuestCardKind[
 }
 
 /**
+ * The loyalty cards a seat may show when checked, by character and current alignment. Not exported from the
+ * package: `getShowableLoyalty` is the public form.
+ */
+export const getLoyaltyCardsOf = (state: GameState, seat: number): Alignment[] => {
+    const alignment = getAlignment(state, seat)
+    switch (state.characters[seat]) {
+        case "trickster":
+            return ["good", "evil"]
+        case "troublemaker":
+            return [oppositeAlignment(alignment)]
+        default:
+            return [alignment]
+    }
+}
+
+/**
+ * The loyalty cards a seat may show now, `good` before `evil`: empty unless the game is in `loyalty` and the seat is
+ * the target of the pending check. The engine checks `showLoyalty` against the same list, so use it to tell the
+ * player which card they may pick.
+ *
+ * - Most players: their current alignment (Lancelots as switched, a recruited untrustworthy servant `evil`).
+ * - The troublemaker: the opposite of his alignment, so `evil`.
+ * - The trickster: either card.
+ *
+ * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
+ */
+export const getShowableLoyalty = (state: GameState, seat: number): Alignment[] => {
+    assertSeat(state, seat)
+    if (state.stage !== "loyalty" || state.pendingLoyaltyCheck?.target !== seat) {
+        return []
+    }
+    return getLoyaltyCardsOf(state, seat)
+}
+
+/**
  * The 2.x reading of a quest result's cards (`QuestResult` or `QuestView["result"]`): `true` for each card that
  * counts as a success, `false` for each that counts as a fail, successes first. Magic cards count as neither and
  * are left out. Results of standard games read exactly as they did in 2.1.
@@ -177,6 +212,11 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
         case "ladyOfTheLake":
             if (state.ladyOfTheLake) {
                 pending.push({ type: "useLadyOfTheLake", players: [state.ladyOfTheLake.holder] })
+            }
+            break
+        case "loyalty":
+            if (state.pendingLoyaltyCheck) {
+                pending.push({ type: "showLoyalty", players: [state.pendingLoyaltyCheck.target] })
             }
             break
         case "recruitment":

@@ -30,6 +30,9 @@ export type AvalonErrorCode =
     | "INVALID_EXCALIBUR_TARGET"
     // Lady of the Lake
     | "INVALID_LADY_OF_THE_LAKE_TARGET"
+    // Loyalty checks
+    | "INVALID_LOYALTY_CARD"
+    | "LOYALTY_CARD_NOT_SHOWABLE"
     // Recruitment
     | "INVALID_RECRUITMENT_TARGET"
     // Assassination

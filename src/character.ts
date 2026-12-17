@@ -8,7 +8,8 @@ export type Alignment = "good" | "evil"
  * Lancelots may switch alignment during the game (see `Rule.lancelot`), and a recruited untrustworthy servant turns
  * evil; use `getAlignment` for the current one.
  *
- * What a character can do is not stored here: the engine applies it (see `getPlayableCards`, `getPlayerView`).
+ * What a character can do is not stored here: the engine applies it (see `getPlayableCards`, `getShowableLoyalty`,
+ * `getPlayerView`).
  */
 export const CHARACTERS = {
     merlin: { alignment: "good" },
@@ -32,6 +33,10 @@ export const CHARACTERS = {
     brute: { alignment: "evil" },
     /** Is revealed to everyone once two quests have failed. */
     revealer: { alignment: "evil" },
+    /** May show either loyalty card when their loyalty is checked. */
+    trickster: { alignment: "evil" },
+    /** Must show the opposite loyalty card when their loyalty is checked. */
+    troublemaker: { alignment: "good" },
 } as const satisfies Record<string, { readonly alignment: Alignment }>
 
 /**
@@ -44,7 +49,7 @@ export type CharacterKey = keyof typeof CHARACTERS
  */
 export const UNIQUE_CHARACTERS: readonly CharacterKey[] = [
     "merlin", "percival", "lancelotGood", "morgana", "assassin", "oberon", "mordred", "lancelotEvil",
-    "cleric", "untrustworthyServant", "lunatic", "brute", "revealer",
+    "cleric", "untrustworthyServant", "lunatic", "brute", "revealer", "trickster", "troublemaker",
 ]
 
 /**

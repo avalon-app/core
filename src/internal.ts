@@ -37,6 +37,8 @@ export function assertSeat(state: GameState, seat: unknown): asserts seat is num
     }
 }
 
+export const oppositeAlignment = (alignment: Alignment): Alignment => alignment === "good" ? "evil" : "good"
+
 export const nextSeat = (seat: number, numberOfPlayers: number) => (seat + 1) % numberOfPlayers
 
 export const previousSeat = (seat: number, numberOfPlayers: number) => (seat + numberOfPlayers - 1) % numberOfPlayers
@@ -83,6 +85,8 @@ export const endGame = (draft: DraftState, winner: Alignment, reason: WinReason)
         delete quest.pendingCards
         delete quest.pendingExcaliburTarget
     })
+    // An interrupted loyalty check is dropped: the target never showed a card.
+    delete draft.pendingLoyaltyCheck
 }
 
 /**

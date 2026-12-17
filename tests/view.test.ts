@@ -1,4 +1,4 @@
-import { applyAction, createRule, GameState, getPlayerView } from "../src"
+import { applyAction, createRule, GameState, getPlayerView, withCharacters } from "../src"
 import { expectAvalonError, playCards, propose, runQuest, setup, voteAll } from "./helpers"
 
 // 7 players, leader 0: 0 merlin, 1 percival, 2-3 loyalServant · 4 morgana, 5 assassin, 6 oberon
@@ -119,6 +119,61 @@ describe("getPlayerView: hidden game information", () => {
         state = runQuest(state, [0, 1, 2])
         state = applyAction(state, { type: "assassinate", player: 5, target: 1 })
         expect(getPlayerView(state, 4).ladyOfTheLake!.uses[0].alignment).toBe("evil")
+    })
+
+    describe("loyalty checks", () => {
+        // 8 players, leader 1, Lady with loyalty cards starts with Merlin:
+        // 0 merlin, 1 percival, 2 troublemaker, 3-4 loyalServant · 5 morgana, 6 assassin, 7 trickster
+        const rule = withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] })
+        const checking = () => {
+            const state = runQuest(runQuest(setup(rule, 1), [1, 3, 4]), [2, 3, 4, 7], [7])
+            return applyAction(state, { type: "useLadyOfTheLake", player: 0, target: 7 })
+        }
+        const shown = () => applyAction(checking(), { type: "showLoyalty", player: 7, shown: "good" })
+        const everyone = [undefined, 0, 1, 2, 3, 4, 5, 6, 7]
+
+        it("tell everyone who checks whom, and only the target which cards they may show", () => {
+            const state = checking()
+            for (const seat of everyone) {
+                const view = getPlayerView(state, seat)
+                expect(view.pendingLoyaltyCheck).toEqual({ source: "ladyOfTheLake", viewer: 0, target: 7 })
+                expect(view.pendingActions).toEqual([{ type: "showLoyalty", players: [7] }])
+                expect(view.showableLoyalty).toEqual(seat === 7 ? ["good", "evil"] : undefined)
+            }
+            expect(getPlayerView(state, 7)).not.toHaveProperty("loyaltyChecks")
+        })
+
+        it("show the card only to the viewer and the target", () => {
+            const state = shown()
+            for (const seat of everyone) {
+                const view = getPlayerView(state, seat)
+                expect(view.loyaltyChecks).toEqual([
+                    seat === 0 || seat === 7
+                        ? { source: "ladyOfTheLake", viewer: 0, target: 7, shown: "good" }
+                        : { source: "ladyOfTheLake", viewer: 0, target: 7 },
+                ])
+                expect(view).not.toHaveProperty("pendingLoyaltyCheck")
+                expect(view).not.toHaveProperty("showableLoyalty")
+                // The Lady's record never carries the true alignment, not even for the holder.
+                expect(view.ladyOfTheLake!.uses).toEqual([{ afterQuest: 1, holder: 0, target: 7 }])
+            }
+            expect(JSON.stringify(getPlayerView(state, 3))).not.toContain("\"shown\"")
+        })
+
+        it("show every card once the game has ended", () => {
+            let state = runQuest(shown(), [3, 4, 0, 1])
+            state = applyAction(state, { type: "useLadyOfTheLake", player: 7, target: 2 })
+            state = applyAction(state, { type: "showLoyalty", player: 2, shown: "evil" })
+            state = runQuest(state, [4, 0, 1, 2, 3])
+            expect(state.stage).toBe("assassination")
+            expect(getPlayerView(state, 3).loyaltyChecks!.every(check => check.shown === undefined)).toBe(true)
+            state = applyAction(state, { type: "assassinate", player: 6, target: 1 })
+            expect(getPlayerView(state, 3).loyaltyChecks).toEqual([
+                { source: "ladyOfTheLake", viewer: 0, target: 7, shown: "good" },
+                { source: "ladyOfTheLake", viewer: 7, target: 2, shown: "evil" },
+            ])
+            expect(getPlayerView(state).loyaltyChecks).toEqual(state.loyaltyChecks)
+        })
     })
 
     it("reveals every character once the game has ended", () => {

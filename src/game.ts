@@ -1,6 +1,6 @@
 import { CHARACTERS, CharacterKey } from './character';
 import { AvalonError } from './error';
-import { DraftState, previousSeat, startTeamBuilding } from './internal';
+import { DraftState, oppositeAlignment, previousSeat, startTeamBuilding } from './internal';
 import { defaultRandom, randomInt, shuffle } from './random';
 import { Rule, validateRule } from './rule';
 import { CreateGameOptions, GameState, STATE_VERSION, StartInfo } from './types';
@@ -44,9 +44,13 @@ export const createGame = (rule: Rule, options: CreateGameOptions = {}): GameSta
     const lancelotCards = rule.lancelot === "rule1" ? shuffle(RULE1_DECK, random)
         : rule.lancelot === "rule2" ? shuffle(RULE2_DECK, random).slice(0, 5)
             : undefined
-    // Learned at night, before any Lancelot card is revealed.
+    // Learned at night, before any Lancelot card is revealed. The troublemaker must lie to the cleric too, and the
+    // trickster, who may, has no move at night to choose with: both show the opposite alignment.
+    const leaderCharacter = characters[leader]
+    const leaderAlignment = CHARACTERS[leaderCharacter].alignment
+    const clericSees = leaderCharacter === "troublemaker" || leaderCharacter === "trickster" ? oppositeAlignment(leaderAlignment) : leaderAlignment
     const startInfo: StartInfo[] = characters.flatMap((character, viewer) => character === "cleric"
-        ? [{ id: "clericSeesFirstLeader" as const, viewer, seat: leader, alignment: CHARACTERS[characters[leader]].alignment }]
+        ? [{ id: "clericSeesFirstLeader" as const, viewer, seat: leader, alignment: clericSees }]
         : [])
 
     const draft: DraftState = {

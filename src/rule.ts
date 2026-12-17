@@ -16,6 +16,20 @@ export type LancelotVariant = "rule1" | "rule2" | "rule3"
 export const LANCELOT_VARIANTS: readonly LancelotVariant[] = ["rule1", "rule2", "rule3"]
 
 /**
+ * How the Lady of the Lake examines a player.
+ *
+ * - `classic`: the holder learns the target's current alignment.
+ * - `loyalty`: the target shows the holder a loyalty card (`showLoyalty`), which may be a lie (see
+ *   `getShowableLoyalty`). Required when the trickster or troublemaker is in play.
+ */
+export type LadyOfTheLakeMode = "classic" | "loyalty"
+
+export const LADY_OF_THE_LAKE_MODES: readonly LadyOfTheLakeMode[] = ["classic", "loyalty"]
+
+/** Characters who may show a loyalty card other than their alignment, which the classic Lady of the Lake would bypass. */
+const LOYALTY_LIARS: readonly CharacterKey[] = ["trickster", "troublemaker"]
+
+/**
  * The configuration of one quest.
  */
 export type QuestConfig = {
@@ -63,7 +77,8 @@ export type Rule = {
     /** Exactly 5 quests. */
     readonly quests: readonly QuestConfig[]
     readonly teamProposalLimit: TeamProposalLimit
-    readonly ladyOfTheLake: boolean
+    /** Off with `false`; `true` is the same as `"classic"` (see `getLadyOfTheLakeMode`). */
+    readonly ladyOfTheLake: boolean | LadyOfTheLakeMode
     readonly excalibur: boolean
     readonly lancelot?: LancelotVariant
     /**
@@ -79,7 +94,8 @@ export type Rule = {
  */
 export type RuleOptions = {
     readonly lancelot?: LancelotVariant
-    readonly ladyOfTheLake?: boolean
+    /** `true` keeps `ladyOfTheLake: true` in the rule, which plays as `"classic"`. */
+    readonly ladyOfTheLake?: boolean | LadyOfTheLakeMode
     readonly excalibur?: boolean
     readonly allowEarlyAssassination?: boolean
 }
@@ -141,6 +157,19 @@ const cloneVisibilityRule = (rule: VisibilityRule): VisibilityRule => ({
     ...(rule.revealCharacter ? { revealCharacter: [...rule.revealCharacter] } : {}),
 })
 
+const isLadyOfTheLakeSetting = (value: unknown): value is Rule["ladyOfTheLake"] | undefined => {
+    return value === undefined || typeof value === "boolean" || LADY_OF_THE_LAKE_MODES.includes(value as LadyOfTheLakeMode)
+}
+
+/**
+ * How the Lady of the Lake plays in a rule (or in `PlayerView.rule`): `"classic"` for `true`, undefined when she is
+ * not in play.
+ */
+export const getLadyOfTheLakeMode = (rule: Pick<Rule, "ladyOfTheLake">): LadyOfTheLakeMode | undefined => {
+    const { ladyOfTheLake } = rule
+    return typeof ladyOfTheLake === "string" ? ladyOfTheLake : ladyOfTheLake ? "classic" : undefined
+}
+
 /**
  * Lists the player counts that have a built-in preset.
  */
@@ -152,12 +181,16 @@ export const getSupportedPlayerCounts = (options: { readonly lancelot?: boolean 
  * Builds the standard rule for a player count, with optional modules. The result is a fresh object;
  * customise it with spreads, e.g. `{ ...createRule(7), teamProposalLimit: { scope: "game", max: 15 } }`.
  *
- * @throws {AvalonError} `INVALID_RULE` for an unknown Lancelot variant, `UNSUPPORTED_PLAYER_COUNT` when no preset exists.
+ * @throws {AvalonError} `INVALID_RULE` for an unknown Lancelot variant or Lady of the Lake mode,
+ * `UNSUPPORTED_PLAYER_COUNT` when no preset exists.
  */
 export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): Rule => {
-    const { lancelot } = options
+    const { lancelot, ladyOfTheLake } = options
     if (lancelot !== undefined && !LANCELOT_VARIANTS.includes(lancelot)) {
         throw new AvalonError("INVALID_RULE", "Invalid rule: unknown Lancelot variant", { reason: "unknownLancelotVariant", lancelot })
+    }
+    if (!isLadyOfTheLakeSetting(ladyOfTheLake)) {
+        throw new AvalonError("INVALID_RULE", "Invalid rule: unknown Lady of the Lake mode", { reason: "unknownLadyOfTheLakeMode", ladyOfTheLake })
     }
     const preset = PRESETS.find(p => p.numberOfPlayers === numberOfPlayers && p.lancelot === (lancelot !== undefined))
     if (!preset) {
@@ -170,7 +203,7 @@ export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): 
         assassin: preset.assassin ?? "assassin",
         quests: preset.quests.map(([teamSize, failsRequired]) => ({ teamSize, failsRequired })),
         teamProposalLimit: { scope: "quest", max: 5 },
-        ladyOfTheLake: !!options.ladyOfTheLake,
+        ladyOfTheLake: typeof ladyOfTheLake === "string" ? ladyOfTheLake : !!ladyOfTheLake,
         excalibur: !!options.excalibur,
         ...(lancelot ? { lancelot } : {}),
         allowEarlyAssassination: !!options.allowEarlyAssassination,
@@ -231,6 +264,13 @@ export const validateRule = (rule: Rule): void => {
             invalid("lancelotCharacters", "Lancelot rules need both lancelotGood and lancelotEvil in play")
         }
     }
+    if (!isLadyOfTheLakeSetting(rule.ladyOfTheLake)) {
+        invalid("unknownLadyOfTheLakeMode", "unknown Lady of the Lake mode", { ladyOfTheLake: rule.ladyOfTheLake })
+    }
+    const liars = LOYALTY_LIARS.filter(key => characters.includes(key))
+    if (liars.length && getLadyOfTheLakeMode(rule) === "classic") {
+        invalid("ladyOfTheLakeMode", "with the trickster or troublemaker in play the Lady of the Lake must use loyalty cards", { ladyOfTheLake: rule.ladyOfTheLake, characters: liars })
+    }
     const ids = new Set<string>()
     for (const visibilityRule of rule.visibility) {
         if (typeof visibilityRule.id !== "string" || ids.has(visibilityRule.id)) {
@@ -262,6 +302,7 @@ const JOINED_VISIBILITY: Partial<Record<CharacterKey, { readonly viewerOf: reado
     lunatic: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     brute: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     revealer: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    trickster: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     // Merlin sees him as evil; evil players do not know him.
     untrustworthyServant: { viewerOf: [], visibleIn: ["merlinSeesEvil"] },
 }
@@ -272,7 +313,8 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * Returns a copy of a rule with characters swapped in, keeping the number of good and evil players. It also
  * updates the visibility rules for the added characters:
  *
- * - the lunatic, brute and revealer join `merlinSeesEvil` and `evilSeesEvil` like a minion;
+ * - the lunatic, brute, revealer and trickster join `merlinSeesEvil` and `evilSeesEvil` like a minion;
+ * - the cleric and the troublemaker, like a loyal servant, join none (what the cleric learns is in `StartInfo`);
  * - the untrustworthy servant joins `merlinSeesEvil`, and `untrustworthyServantSeesAssassin` shows him
  *   `rule.assassin` (so set `assassin` first if you change it).
  *
@@ -281,6 +323,8 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * ```typescript
  * withCharacters(createRule(8), { add: ["cleric", "lunatic"] }) // replaces a loyal servant and the minion
  * withCharacters(createRule(7), { add: ["lunatic"], remove: ["oberon"] })
+ * // The trickster and troublemaker need the Lady of the Lake (if any) to use loyalty cards.
+ * withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] })
  * ```
  *
  * @throws {AvalonError} `INVALID_RULE`: `details.reason` is `unknownCharacter`, `noReplaceableCharacter` (nothing

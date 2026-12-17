@@ -20,13 +20,15 @@ export const STATE_VERSION = 3
  *   their decision (`useExcalibur`); it stays secret until the quest resolves.
  * - `excalibur`: every card is in but the Excalibur holder has not decided yet (`useExcalibur`).
  * - `ladyOfTheLake`: the Lady of the Lake holder examines a player (`useLadyOfTheLake`).
+ * - `loyalty`: the player whose loyalty is being checked shows a loyalty card (`showLoyalty`); see
+ *   `GameState.pendingLoyaltyCheck`.
  * - `recruitment`: good won three quests and the untrustworthy servant is in play; the assassin guesses who he is
  *   (`recruit`) before the assassination.
  * - `assassination`: good won three quests; the assassin — or the recruited untrustworthy servant — names Merlin
  *   (`assassinate`).
  * - `ended`: see `GameState.result`.
  */
-export type Stage = "teamBuilding" | "teamVote" | "quest" | "excalibur" | "ladyOfTheLake" | "recruitment" | "assassination" | "ended"
+export type Stage = "teamBuilding" | "teamVote" | "quest" | "excalibur" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
 
 /**
  * A proposed team and the vote on it.
@@ -89,8 +91,11 @@ export type LadyOfTheLakeUse = {
     readonly afterQuest: number
     readonly holder: number
     readonly target: number
-    /** The target's alignment at the time — known only to the holder. */
-    readonly alignment: Alignment
+    /**
+     * The target's alignment at the time — known only to the holder. Classic mode only: with loyalty cards the holder
+     * learns what the target showed instead (the `LoyaltyCheck` with `source: "ladyOfTheLake"`).
+     */
+    readonly alignment?: Alignment
 }
 
 export type LadyOfTheLakeState = {
@@ -107,9 +112,33 @@ export type LancelotDeck = {
 }
 
 /**
+ * What makes a player show a loyalty card.
+ *
+ * - `ladyOfTheLake`: the Lady of the Lake in `loyalty` mode.
+ */
+export type LoyaltyCheckSource = "ladyOfTheLake"
+
+/**
+ * A finished loyalty check: `target` showed `viewer` a loyalty card. Only the two of them know `shown`.
+ */
+export type LoyaltyCheck = {
+    readonly source: LoyaltyCheckSource
+    readonly viewer: number
+    readonly target: number
+    /** The loyalty card the target chose — a lie for the troublemaker, and maybe for the trickster. */
+    readonly shown: Alignment
+}
+
+/**
+ * A loyalty check waiting for the target's card. Public: everyone knows who checks whom.
+ */
+export type PendingLoyaltyCheck = Omit<LoyaltyCheck, "shown">
+
+/**
  * Something one seat learns at the start of the game besides the visibility rules.
  *
- * - `clericSeesFirstLeader`: the cleric learns the first leader's alignment.
+ * - `clericSeesFirstLeader`: the cleric learns the first leader's alignment. The troublemaker shows evil, as he would
+ *   any loyalty check, and the trickster shows good (he has no move at night to choose a card with).
  */
 export type StartInfo = {
     readonly id: "clericSeesFirstLeader"
@@ -159,6 +188,10 @@ export type GameState = {
     readonly quests: readonly Quest[]
     readonly lancelotDeck?: LancelotDeck
     readonly ladyOfTheLake?: LadyOfTheLakeState
+    /** The loyalty check waiting for its target, during `loyalty`. */
+    readonly pendingLoyaltyCheck?: PendingLoyaltyCheck
+    /** Finished loyalty checks, in order (secret, see `LoyaltyCheck`). Absent until the first one. */
+    readonly loyaltyChecks?: readonly LoyaltyCheck[]
     /** Private start-of-game information (see `StartInfo`). Absent when nobody gets any. */
     readonly startInfo?: readonly StartInfo[]
     /** The revealer, once two quests have failed (public). */
@@ -192,6 +225,8 @@ export type GameAction =
      */
     | { readonly type: "useExcalibur"; readonly player: number; readonly target: number | null }
     | { readonly type: "useLadyOfTheLake"; readonly player: number; readonly target: number }
+    /** The target of the pending loyalty check shows a loyalty card; `getShowableLoyalty` lists the ones allowed. */
+    | { readonly type: "showLoyalty"; readonly player: number; readonly shown: Alignment }
     /** The assassin guesses who the untrustworthy servant is. */
     | { readonly type: "recruit"; readonly player: number; readonly target: number }
     | { readonly type: "assassinate"; readonly player: number; readonly target: number }

@@ -1,4 +1,4 @@
-import { CHARACTERS, createRule, getSupportedPlayerCounts, Rule, validateRule } from "../src"
+import { CHARACTERS, createRule, getLadyOfTheLakeMode, getSupportedPlayerCounts, Rule, validateRule, withCharacters } from "../src"
 import { expectAvalonError } from "./helpers"
 
 describe("createRule", () => {
@@ -47,6 +47,16 @@ describe("createRule", () => {
         expect(createRule(8, { lancelot: "rule1" }).visibility.map(v => v.id)).not.toContain("lancelotsSeeEachOther")
     })
 
+    it("sets how the Lady of the Lake plays", () => {
+        expect(createRule(7, { ladyOfTheLake: "loyalty" }).ladyOfTheLake).toBe("loyalty")
+        expect(createRule(7, { ladyOfTheLake: "classic" }).ladyOfTheLake).toBe("classic")
+        // `true` stays `true`, so rules built before 2.3 come out the same.
+        expect(createRule(7, { ladyOfTheLake: true }).ladyOfTheLake).toBe(true)
+        expect(createRule(7, { ladyOfTheLake: false }).ladyOfTheLake).toBe(false)
+        expect(createRule(7).ladyOfTheLake).toBe(false)
+        expectAvalonError(() => createRule(7, { ladyOfTheLake: "always" as never }), "INVALID_RULE")
+    })
+
     it("uses Morgana as the assassin in the 10-player Lancelot preset", () => {
         expect(createRule(10, { lancelot: "rule1" }).assassin).toBe("morgana")
         expect(createRule(10).assassin).toBe("assassin")
@@ -87,8 +97,19 @@ describe("getSupportedPlayerCounts", () => {
     })
 })
 
+describe("getLadyOfTheLakeMode", () => {
+    it("reads true as classic", () => {
+        expect(getLadyOfTheLakeMode(createRule(7, { ladyOfTheLake: true }))).toBe("classic")
+        expect(getLadyOfTheLakeMode(createRule(7, { ladyOfTheLake: "classic" }))).toBe("classic")
+        expect(getLadyOfTheLakeMode(createRule(7, { ladyOfTheLake: "loyalty" }))).toBe("loyalty")
+        expect(getLadyOfTheLakeMode(createRule(7))).toBeUndefined()
+    })
+})
+
 describe("validateRule", () => {
     const base = createRule(5)
+    // 8 players with the troublemaker and the trickster, no Lady of the Lake.
+    const liars = withCharacters(createRule(8), { add: ["troublemaker", "trickster"] })
     const reasonOf = (rule: Rule) => {
         try {
             validateRule(rule)
@@ -115,6 +136,11 @@ describe("validateRule", () => {
         ["unknownLancelotVariant", { ...createRule(7, { lancelot: "rule1" }), lancelot: "rule9" as never }],
         ["visibilityId", { ...base, visibility: [...base.visibility, base.visibility[0]] }],
         ["visibilityCharacter", { ...base, visibility: [{ id: "x", viewers: ["bogus" as never], visible: [] }] }],
+        ["unknownLadyOfTheLakeMode", { ...base, ladyOfTheLake: "always" as never }],
+        ["ladyOfTheLakeMode", { ...liars, ladyOfTheLake: true }],
+        ["ladyOfTheLakeMode", { ...liars, ladyOfTheLake: "classic" }],
+        ["ladyOfTheLakeMode", { ...liars, characters: liars.characters.map(c => c === "trickster" ? "minion" : c), ladyOfTheLake: true }],
+        ["ladyOfTheLakeMode", { ...liars, characters: liars.characters.map(c => c === "troublemaker" ? "loyalServant" : c), ladyOfTheLake: true }],
     ])("rejects %s", (reason, rule) => {
         expect(reasonOf(rule)).toBe(`INVALID_RULE:${reason}`)
     })
@@ -126,5 +152,11 @@ describe("validateRule", () => {
         for (const n of getSupportedPlayerCounts({ lancelot: true })) {
             expect(reasonOf(createRule(n, { lancelot: "rule2" }))).toBe("valid")
         }
+    })
+
+    it("accepts the trickster and the troublemaker with loyalty cards or without the Lady of the Lake", () => {
+        expect(reasonOf(liars)).toBe("valid")
+        expect(reasonOf({ ...liars, ladyOfTheLake: "loyalty" })).toBe("valid")
+        expect(reasonOf({ ...createRule(8), ladyOfTheLake: "loyalty" })).toBe("valid")
     })
 })

@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake, Excalibur, the Lancelot variants, the Big Box characters and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
+A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake (classic or with loyalty cards), Excalibur, the Lancelot variants, the Big Box characters and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
 
 - **Package**: `@avalon-app/core`
 - **License**: MIT
@@ -21,10 +21,10 @@ pnpm add @avalon-app/core
 - **Rule presets for 5–12 players** (11 and 12 players with Lancelot only), plus validation for hand-built rules.
 - **Pure, immutable reducer**: `applyAction(state, action)` returns a new state. An illegal move throws an `AvalonError` and changes nothing.
 - **Self-contained, JSON-serialisable state**: the game keeps its own copy of the rule, so it can be stored, sent over the network and restored as-is.
-- **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, assassin) and plays only the quest cards its character allows (`getPlayableCards`).
-- **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, and the private results of Lady of the Lake and Excalibur.
-- **Optional modules**: Lady of the Lake, Excalibur, three Lancelot variants, early assassination.
-- **Big Box characters**: the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute and the revealer. `withCharacters` swaps them into a preset. The Big Box modules (rogues, sorcerers, messengers, plot cards) follow in later releases.
+- **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, the player whose loyalty is checked, assassin), plays only the quest cards its character allows (`getPlayableCards`) and shows only the loyalty cards it may (`getShowableLoyalty`).
+- **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, the loyalty cards shown to others, and the private results of Lady of the Lake and Excalibur.
+- **Optional modules**: Lady of the Lake (classic, or with the Big Box loyalty cards), Excalibur, three Lancelot variants, early assassination.
+- **Big Box characters**: all seven that join on their own — the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute, the revealer, the trickster and the troublemaker (who may / must lie when their loyalty is checked). `withCharacters` swaps them into a preset. The Big Box modules (rogues, sorcerers, messengers, plot cards) follow in later releases.
 - **Injectable randomness**: unpredictable by default (Web Crypto), seedable for tests and replays.
 
 ## Quick Start
@@ -83,6 +83,7 @@ Persisted games carry `state.version`. The engine reads the current `STATE_VERSI
 | `quest` | `playQuestCard` (and an early `useExcalibur`) | every team member, once (the Excalibur holder may already decide) |
 | `excalibur` | `useExcalibur` | the Excalibur holder, only if they had not decided by the time the last card was played |
 | `ladyOfTheLake` | `useLadyOfTheLake` | the Lady of the Lake holder |
+| `loyalty` | `showLoyalty` | the player whose loyalty is checked (the Lady of the Lake's target, with loyalty cards) |
 | `recruitment` | `recruit` | the assassin, when the untrustworthy servant is in play |
 | `assassination` | `assassinate` | the assassin, or the untrustworthy servant once recruited |
 | `ended` | — | see `state.result` |
@@ -94,7 +95,7 @@ teamBuilding ─► teamVote ─┬─ approved ─► quest ─► (excalibur) 
                                                                       │
       3 quests failed ──────────────────────────────────────────────► ended, evil wins
       3 quests succeeded ─► (recruitment) ─► assassination ─► ended (Merlin hit: evil wins · missed: good wins)
-      otherwise ─► (ladyOfTheLake after quests 2–4) ─► next quest, next leader ─► teamBuilding
+      otherwise ─► (ladyOfTheLake (─► loyalty) after quests 2–4) ─► next quest, next leader ─► teamBuilding
 ```
 
 `getPendingActions(state)` lists what the game is waiting for and which seats may do it.
@@ -109,7 +110,8 @@ Every action has a `type` and the acting `player` (seat).
 | `voteTeam` | `approve` | The team is approved by a strict majority, once every player has voted. |
 | `playQuestCard` | `card` | A card the seat may play (see [Quest Cards](#quest-cards)). The 2.x form `success: true / false` still works and means `"success"` / `"fail"`. |
 | `useExcalibur` | `target` (seat or `null`) | The holder switches another team member's card, or declines with `null`. They may decide during `quest` while the cards are being played: the decision stays secret and is applied as the last card comes in, skipping the `excalibur` stage. |
-| `useLadyOfTheLake` | `target` | Not the holder or a former holder. The target becomes the next holder. |
+| `useLadyOfTheLake` | `target` | Not the holder or a former holder. The target becomes the next holder — with loyalty cards, once they have shown one (`showLoyalty`). |
+| `showLoyalty` | `shown` (`"good"` / `"evil"`) | The checked player shows a loyalty card: one from `getShowableLoyalty` (see [Loyalty Checks](#loyalty-checks)). |
 | `recruit` | `target` | The assassin guesses who the untrustworthy servant is. If right, he turns evil and assassinates instead of the assassin. |
 | `assassinate` | `target` | Hitting Merlin wins for evil, missing wins for good. |
 
@@ -125,6 +127,8 @@ Every action has a `type` and the acting `player` (seat).
 | `getAlignment(state, seat)` | The seat's current alignment (Lancelots may switch; a recruited untrustworthy servant is evil). |
 | `areLancelotsSwitched(state)` | Whether the Lancelots are currently swapped. |
 | `getPlayableCards(state, seat)` | The cards the seat may play now — empty unless it is on the team and has not played. The engine checks `playQuestCard` against the same list. |
+| `getShowableLoyalty(state, seat)` | The loyalty cards the seat may show now — empty unless its loyalty is being checked. The engine checks `showLoyalty` against the same list. |
+| `getLadyOfTheLakeMode(rule)` | `"classic"`, `"loyalty"` or `undefined` (no Lady of the Lake); `true` reads as `"classic"`. |
 | `getLegacyQuestCards(result)` | A quest result's cards read as 2.x booleans (see [Upgrading from 2.1](#upgrading-from-21)). |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | Seat lookups. `getAssassinSeat` is the recruited untrustworthy servant's seat once he has been recruited. |
 
@@ -135,7 +139,7 @@ Every action has a `type` and the acting `player` (seat).
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `lancelot` | — | `"rule1"`, `"rule2"` or `"rule3"` (see below); uses the Lancelot presets (7–12 players). |
-| `ladyOfTheLake` | `false` | Lady of the Lake, used after quests 2, 3 and 4. It starts with the player on the first leader's right. |
+| `ladyOfTheLake` | `false` | Lady of the Lake, used after quests 2, 3 and 4. It starts with the player on the first leader's right. `true` or `"classic"`: the holder learns the target's alignment. `"loyalty"`: the target shows a loyalty card instead (see [Loyalty Checks](#loyalty-checks)); required with the trickster or troublemaker. |
 | `excalibur` | `false` | Excalibur. |
 | `allowEarlyAssassination` | `false` | The assassin may assassinate at any time, not only after good wins three quests. |
 
@@ -170,15 +174,30 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `lunatic` | evil | Must play a fail card on every quest. |
 | `brute` | evil | May only play fail cards on the first three quests. |
 | `revealer` | evil | Is revealed to everyone once two quests have failed (`PlayerView.revealer`). |
+| `trickster` | evil | May show either loyalty card when his loyalty is checked. If he is the first leader, the cleric sees him as good. |
+| `troublemaker` | good | Must show the evil loyalty card when his loyalty is checked — to the cleric too, if he is the first leader. |
 
-The rulebook recommends them from 7 players; the engine does not enforce that. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
+The rulebook recommends the first five from 7 players, and the trickster and troublemaker for games that check loyalty; the engine enforces neither. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
 
 ```typescript
 withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // replaces a loyal servant and the minion
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
+withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 ```
 
-Without `remove`, each evil character replaces a minion and each good one a loyal servant. Set `assassin` before adding the untrustworthy servant, since he is shown `rule.assassin`.
+Without `remove`, each evil character replaces a minion and each good one a loyal servant. Set `assassin` before adding the untrustworthy servant, since he is shown `rule.assassin`. With the trickster or troublemaker in play, a Lady of the Lake must use loyalty cards: `validateRule` (and so `withCharacters` and `createGame`) rejects `ladyOfTheLake: true` or `"classic"` with `details.reason` `"ladyOfTheLakeMode"`.
+
+### Loyalty Checks
+
+In the Big Box edition a checked player is handed the two loyalty cards and shows the checker one of them. With `ladyOfTheLake: "loyalty"`:
+
+1. The holder picks a target (`useLadyOfTheLake`); the game enters `loyalty` and records `state.pendingLoyaltyCheck` `{ source: "ladyOfTheLake", viewer, target }`.
+2. The target shows a card (`showLoyalty`). `getShowableLoyalty` (and `PlayerView.showableLoyalty`) lists what they may show: their current alignment (Lancelots as switched), the opposite one for the troublemaker, either for the trickster.
+3. The result is appended to `state.loyaltyChecks` as `{ source, viewer, target, shown }`, the target receives the Lady of the Lake and the next quest starts. The Lady's own record (`ladyOfTheLake.uses`) has no `alignment` in this mode.
+
+Everyone knows who checks whom; only the viewer and the target see `shown`, until the game ends. A player who has held the Lady of the Lake still cannot be examined.
+
+The cleric's start-of-game check is a loyalty check too: a troublemaker first leader shows evil, and a trickster first leader, who has no move at night to choose a card with, shows good.
 
 ### Quest Cards
 
@@ -198,9 +217,9 @@ A quest fails when at least `failsRequired` cards count as fails. `QuestResult.c
 
 | `id` | Viewers | They see |
 | --- | --- | --- |
-| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer and untrustworthy servant |
+| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer, trickster and untrustworthy servant |
 | `percivalSeesMerlinAndMorgana` | Percival | Merlin and Morgana, without knowing which is which |
-| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer) | each other and the evil Lancelot (identified as such); not Oberon, nor the untrustworthy servant |
+| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer, trickster) | each other and the evil Lancelot (identified as such); not Oberon, nor the untrustworthy servant |
 | `lancelotsSeeEachOther` | both Lancelots (`rule3` only) | each other |
 | `untrustworthyServantSeesAssassin` | the untrustworthy servant (added by `withCharacters`) | the character in `rule.assassin` |
 
@@ -217,6 +236,7 @@ Use the `id` to localise the hint you show.
 - Every character is revealed in `players` once the game has ended.
 - With early assassination enabled, only the assassin is told they may assassinate.
 - `playableCards` lists the cards the viewer may play while they have one to play; `startInfo` holds the cleric's knowledge of the first leader's alignment, for the cleric only.
+- `showableLoyalty` lists the loyalty cards the viewer may show while their loyalty is checked. `pendingLoyaltyCheck` (who checks whom) is public; in `loyaltyChecks`, `shown` is only given to the check's viewer and target, and to everyone once the game has ended.
 - The revealer (`revealer`) and the assassin's recruitment guess (`recruitment`) are public.
 
 Omit `seat` for a spectator view.
@@ -259,8 +279,22 @@ Every invalid call throws an `AvalonError` with a stable `code` and optional `de
 | `INVALID_EXCALIBUR_HOLDER` | The holder is not a team member, or is the leader. |
 | `INVALID_EXCALIBUR_TARGET` | The target is not another team member. |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | The target is not a seat, or is the holder or a former holder. |
+| `INVALID_LOYALTY_CARD` | `shown` is not `"good"` or `"evil"`. |
+| `LOYALTY_CARD_NOT_SHOWABLE` | The seat may not show that loyalty card (`details.showable`). |
 | `INVALID_RECRUITMENT_TARGET` | The target is not a seat, or is the assassin. |
 | `INVALID_ASSASSINATION_TARGET` | The target is not a seat, or is the assassin. |
+
+## Upgrading from 2.2
+
+Games and rules saved by 2.2 (and 2.1) play on unchanged; `STATE_VERSION` is still 3, and `ladyOfTheLake: true` still means the classic Lady of the Lake. A few types are wider:
+
+| 2.2 | 2.3 |
+| --- | --- |
+| `Rule.ladyOfTheLake: boolean` | `boolean \| "classic" \| "loyalty"`; read it with `getLadyOfTheLakeMode(rule)` |
+| `LadyOfTheLakeUse.alignment: Alignment` | optional: absent with loyalty cards, where the result is a `LoyaltyCheck` |
+| `Stage`, `GameAction` | new stage `loyalty` and action `showLoyalty` |
+
+A `switch` over every `Stage` or action type needs the new case.
 
 ## Upgrading from 2.1
 

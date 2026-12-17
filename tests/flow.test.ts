@@ -214,3 +214,59 @@ describe("full Big Box games (2.2 characters)", () => {
         expect(state.result).toEqual({ winner: "evil", reason: "threeQuestsFailed" })
     })
 })
+
+describe("a full Big Box game with loyalty cards (2.3 characters)", () => {
+    it("the trickster and the troublemaker lie to the Lady of the Lake", () => {
+        // 8 players, leader 1, Lady with loyalty cards starts with Merlin (seat 0):
+        // 0 merlin, 1 percival, 2 troublemaker, 3-4 loyalServant · 5 morgana, 6 assassin, 7 trickster
+        const rule = withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] })
+        expectAvalonError(() => withCharacters(createRule(8, { ladyOfTheLake: true }), { add: ["trickster", "troublemaker"] }), "INVALID_RULE")
+        let state = setup(rule, 1)
+        expect(state.ladyOfTheLake!.holder).toBe(0)
+        expect(getPlayerView(state, 0).knownPlayers.map(known => known.seat)).toEqual([5, 6, 7])
+
+        // Quest 1 succeeds; quest 2 fails: the trickster plays a fail, the troublemaker cannot.
+        state = runQuest(state, [1, 3, 4])
+        state = voteAll(propose(state, [2, 3, 4, 7]), true)
+        expectAvalonError(() => applyAction(state, { type: "playQuestCard", player: 2, card: "fail" }), "GOOD_MUST_SUCCEED")
+        state = playCards(state, [7])
+        expect(getScore(state)).toEqual({ succeeded: 1, failed: 1 })
+
+        // Merlin examines the trickster, who shows the good card.
+        state = applyAction(state, { type: "useLadyOfTheLake", player: 0, target: 7 })
+        expect(state.stage).toBe("loyalty")
+        expect(getPlayerView(state, 7).showableLoyalty).toEqual(["good", "evil"])
+        state = applyAction(state, { type: "showLoyalty", player: 7, shown: "good" })
+        expect(getPlayerView(state, 0).loyaltyChecks).toEqual([{ source: "ladyOfTheLake", viewer: 0, target: 7, shown: "good" }])
+        expect(getPlayerView(state, 1).loyaltyChecks).toEqual([{ source: "ladyOfTheLake", viewer: 0, target: 7 }])
+        expect(state.ladyOfTheLake!.holder).toBe(7)
+        expect(state.leader).toBe(3)
+
+        // Quest 3 succeeds; the trickster examines the troublemaker, who must show the evil card.
+        state = runQuest(state, [3, 4, 0, 1])
+        expectAvalonError(() => applyAction(state, { type: "useLadyOfTheLake", player: 7, target: 0 }), "INVALID_LADY_OF_THE_LAKE_TARGET")
+        state = applyAction(state, { type: "useLadyOfTheLake", player: 7, target: 2 })
+        expect(getPlayerView(state, 2).showableLoyalty).toEqual(["evil"])
+        expectAvalonError(() => applyAction(state, { type: "showLoyalty", player: 2, shown: "good" }), "LOYALTY_CARD_NOT_SHOWABLE")
+        state = applyAction(state, { type: "showLoyalty", player: 2, shown: "evil" })
+
+        // Quest 4 needs two fails and gets them; the troublemaker examines Morgana, who cannot lie.
+        state = runQuest(state, [4, 0, 1, 5, 6], [5, 6])
+        expect(getScore(state)).toEqual({ succeeded: 2, failed: 2 })
+        state = applyAction(state, { type: "useLadyOfTheLake", player: 2, target: 5 })
+        expectAvalonError(() => applyAction(state, { type: "showLoyalty", player: 5, shown: "good" }), "LOYALTY_CARD_NOT_SHOWABLE")
+        state = applyAction(state, { type: "showLoyalty", player: 5, shown: "evil" })
+        expect(state.ladyOfTheLake!.uses.map(use => [use.holder, use.target])).toEqual([[0, 7], [7, 2], [2, 5]])
+
+        // Quest 5 succeeds; the assassin takes the troublemaker for Merlin.
+        state = runQuest(state, [5, 0, 1, 2, 3])
+        expect(state.stage).toBe("assassination")
+        state = applyAction(state, { type: "assassinate", player: 6, target: 2 })
+        expect(state.result).toEqual({ winner: "good", reason: "assassinationMissed" })
+        expect(getPlayerView(state, 4).loyaltyChecks).toEqual([
+            { source: "ladyOfTheLake", viewer: 0, target: 7, shown: "good" },
+            { source: "ladyOfTheLake", viewer: 7, target: 2, shown: "evil" },
+            { source: "ladyOfTheLake", viewer: 2, target: 5, shown: "evil" },
+        ])
+    })
+})

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.0](https://github.com/avalon-app/core/compare/v2.5.0...v2.6.0) (2026-12-17)
+
+
+### Features
+
+* add the plot cards ([#29](https://github.com/avalon-app/core/issues/29)) ([fb08e9d](https://github.com/avalon-app/core/commit/fb08e9d3df4a09338957273e60f52905e793a791))
+
 ## [2.5.0](https://github.com/avalon-app/core/compare/v2.4.0...v2.5.0) (2026-12-17)
 
 

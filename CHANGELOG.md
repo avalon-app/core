@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.1](https://github.com/avalon-app/core/compare/v2.6.0...v2.6.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* allow either sorcerer to be played alone ([#31](https://github.com/avalon-app/core/issues/31)) ([7e5b98d](https://github.com/avalon-app/core/commit/7e5b98db63a39ab2f15bd2037a8e2f0ad4b09e37))
+
 ## [2.6.0](https://github.com/avalon-app/core/compare/v2.5.0...v2.6.0) (2026-12-17)
 
 

@@ -1,8 +1,10 @@
 import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
 import { Rule } from './rule';
-import { getAlignment, getAssassinSeat, getPendingActions, getPlayableCards } from './selectors';
-import { GameResult, GameState, PendingAction, QuestStatus, Recruitment, Stage, StartInfo } from './types';
+import { getAlignment, getAssassinSeat, getPendingActions, getPlayableCards, getShowableLoyalty } from './selectors';
+import {
+    GameResult, GameState, LoyaltyCheck, PendingAction, PendingLoyaltyCheck, QuestStatus, Recruitment, Stage, StartInfo
+} from './types';
 import { upgradeState } from './upgrade';
 
 /**
@@ -53,8 +55,19 @@ export type LadyOfTheLakeUseView = {
     readonly afterQuest: number
     readonly holder: number
     readonly target: number
-    /** Only shown to the holder who examined the target, and to everyone once the game has ended. */
+    /**
+     * Classic mode: only shown to the holder who examined the target, and to everyone once the game has ended. With
+     * loyalty cards it is never set; see `PlayerView.loyaltyChecks`.
+     */
     readonly alignment?: Alignment
+}
+
+/**
+ * A finished loyalty check as one seat sees it: everyone knows who checked whom.
+ */
+export type LoyaltyCheckView = PendingLoyaltyCheck & {
+    /** The card shown — only to the viewer and the target, and to everyone once the game has ended. */
+    readonly shown?: Alignment
 }
 
 /**
@@ -71,6 +84,8 @@ export type PlayerView = {
     readonly startInfo?: readonly Omit<StartInfo, "viewer">[]
     /** The cards the viewer may play now (`getPlayableCards`); present only while they have a card to play. */
     readonly playableCards?: readonly QuestCardKind[]
+    /** The loyalty cards the viewer may show now (`getShowableLoyalty`); present only while they are being checked. */
+    readonly showableLoyalty?: readonly Alignment[]
     readonly rule: Rule
     readonly stage: Stage
     readonly leader: number
@@ -83,6 +98,10 @@ export type PlayerView = {
         readonly holder: number
         readonly uses: readonly LadyOfTheLakeUseView[]
     }
+    /** The loyalty check waiting for its target's card, during `loyalty` (public). */
+    readonly pendingLoyaltyCheck?: PendingLoyaltyCheck
+    /** Finished loyalty checks, in order; present once there is one. */
+    readonly loyaltyChecks?: readonly LoyaltyCheckView[]
     /** The revealer, once two quests have failed. */
     readonly revealer?: { readonly seat: number; readonly afterQuest: number }
     /** The assassin's guess in the recruitment stage, and whether it found the untrustworthy servant. */
@@ -111,9 +130,10 @@ const getKnownPlayers = (state: GameState, seat: number): KnownPlayer[] => {
 
 /**
  * Projects the full game state onto what one player — or a spectator, when `seat` is omitted — may know:
- * their own character and alignment, what their visibility rules and start-of-game information reveal, the cards
- * they may play, public game progress, and the results of their own Lady of the Lake and Excalibur uses. Pending
- * votes and played cards stay hidden, and everyone's character is revealed once the game has ended.
+ * their own character and alignment, what their visibility rules and start-of-game information reveal, the quest
+ * and loyalty cards they may play or show, public game progress, the results of their own Lady of the Lake and
+ * Excalibur uses, and the loyalty cards they were shown or showed. Pending votes, played cards and the loyalty cards
+ * of others stay hidden; everything, everyone's character included, is revealed once the game has ended.
  * A version 2 state (2.0, 2.1) is accepted.
  *
  * @throws {AvalonError} `INVALID_STATE` or `INVALID_PLAYER`.
@@ -166,12 +186,15 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
 
     const startInfo = (state.startInfo ?? []).flatMap(({ viewer, ...info }) => viewer === seat ? [info] : [])
     const playableCards = seat === undefined ? [] : getPlayableCards(state, seat)
+    const showableLoyalty = seat === undefined ? [] : getShowableLoyalty(state, seat)
+    const seesLoyalty = (check: LoyaltyCheck) => ended || check.viewer === seat || check.target === seat
 
     return {
         ...(self ?? {}),
         knownPlayers: self ? getKnownPlayers(state, self.seat) : [],
         ...(startInfo.length ? { startInfo } : {}),
         ...(playableCards.length ? { playableCards } : {}),
+        ...(showableLoyalty.length ? { showableLoyalty } : {}),
         rule: JSON.parse(JSON.stringify(state.rule)),
         stage: state.stage,
         leader: state.leader,
@@ -189,6 +212,12 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
                     ? { ...use }
                     : { afterQuest: use.afterQuest, holder: use.holder, target: use.target }),
             },
+        } : {}),
+        ...(state.pendingLoyaltyCheck ? { pendingLoyaltyCheck: { ...state.pendingLoyaltyCheck } } : {}),
+        ...(state.loyaltyChecks ? {
+            loyaltyChecks: state.loyaltyChecks.map(check => seesLoyalty(check)
+                ? { ...check }
+                : { source: check.source, viewer: check.viewer, target: check.target }),
         } : {}),
         ...(state.revealer ? { revealer: { ...state.revealer } } : {}),
         ...(state.recruitment ? { recruitment: { ...state.recruitment } } : {}),

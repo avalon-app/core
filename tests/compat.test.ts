@@ -3,6 +3,7 @@ import {
     STATE_VERSION, upgradeState
 } from "../src"
 import fixture from "./fixtures/state-2.1.0.json"
+import fixture220 from "./fixtures/state-2.2.0.json"
 import { expectAvalonError } from "./helpers"
 
 // A 7-player game with Lady of the Lake and Excalibur, played and saved by 2.1.0 (state version 2).
@@ -42,6 +43,33 @@ describe("compatibility with 2.1.0", () => {
             expect(getPlayerView(midQuest, seat)).toEqual(getPlayerView(upgradeState(midQuest), seat))
         }
         expect(getPendingActions(midQuest)).toEqual(getPendingActions(upgradeState(midQuest)))
+    })
+})
+
+describe("compatibility with 2.2.0", () => {
+    // An 8-player Big Box game (cleric, untrustworthy servant, lunatic) with the classic Lady of the Lake
+    // (`ladyOfTheLake: true`) and Excalibur, played and saved by 2.2.0 (state version 3).
+    const rule = fixture220.rule as Rule
+    const actions = fixture220.actions as GameAction[]
+    const midQuest = fixture220.midQuest as unknown as GameState
+    const final = fixture220.final as unknown as GameState
+
+    it("plays the same game from the same moves", () => {
+        const start = createGame(rule, { characters: rule.characters, firstLeader: 0 })
+        expect(replay(start, actions.slice(0, fixture220.midQuestAfter))).toEqual(midQuest)
+        expect(replay(start, actions)).toEqual(final)
+    })
+
+    it("carries on a game saved by 2.2.0 in the middle of a quest", () => {
+        expect(midQuest.version).toBe(STATE_VERSION)
+        expect(replay(midQuest, actions.slice(fixture220.midQuestAfter))).toEqual(final)
+    })
+
+    it("keeps the classic Lady of the Lake for ladyOfTheLake: true", () => {
+        expect(rule.ladyOfTheLake).toBe(true)
+        expect(final.ladyOfTheLake!.uses.every(use => use.alignment !== undefined)).toBe(true)
+        expect(final).not.toHaveProperty("loyaltyChecks")
+        expect(getPlayerView(final, 3).ladyOfTheLake).toEqual(final.ladyOfTheLake)
     })
 })
 

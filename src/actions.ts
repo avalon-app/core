@@ -1,14 +1,18 @@
 import { isQuestCardKind, QUEST_CARDS, QuestCardKind, sortQuestCards, switchQuestCard, tallyQuestCards } from './card';
+import { Alignment } from './character';
 import { AvalonError } from './error';
 import {
     afterQuestResolved, assertSeat, beginNextQuest, canAssassinate, cloneState, DraftState, endGame, isSeat,
     isTeamProposalLimitReached, nextSeat, startTeamBuilding
 } from './internal';
-import { getAlignment, getAssassinSeat, getCurrentQuestIndex, getPlayableCardsOnQuest } from './selectors';
+import { getLadyOfTheLakeMode } from './rule';
+import { getAlignment, getAssassinSeat, getCurrentQuestIndex, getLoyaltyCardsOf, getPlayableCardsOnQuest } from './selectors';
 import { GameAction, GameState, Stage } from './types';
 import { upgradeState } from './upgrade';
 
 type ActionOf<T extends GameAction["type"]> = Extract<GameAction, { type: T }>
+
+const isAlignment = (value: unknown): value is Alignment => value === "good" || value === "evil"
 
 const expectStage = (draft: DraftState, action: GameAction, stages: readonly Stage[]) => {
     if (!stages.includes(draft.stage)) {
@@ -205,10 +209,46 @@ const useLadyOfTheLake = (draft: DraftState, action: ActionOf<"useLadyOfTheLake"
     if (formerHolders.includes(target)) {
         throw new AvalonError("INVALID_LADY_OF_THE_LAKE_TARGET", "The Lady of the Lake cannot examine a current or former holder", { target, formerHolders, reason: "formerHolder" })
     }
+    if (getLadyOfTheLakeMode(draft.rule) === "loyalty") {
+        // The target picks a loyalty card; the token passes once they have shown it (see `finishLadyOfTheLake`).
+        draft.pendingLoyaltyCheck = { source: "ladyOfTheLake", viewer: lady.holder, target }
+        draft.stage = "loyalty"
+        return
+    }
+    finishLadyOfTheLake(draft, target, getAlignment(draft, target))
+}
+
+/**
+ * Records a Lady of the Lake use, passes her to the target and starts the next quest. `alignment` is what the classic
+ * Lady reveals; with loyalty cards the result is the `LoyaltyCheck` instead.
+ */
+const finishLadyOfTheLake = (draft: DraftState, target: number, alignment?: Alignment) => {
+    const lady = draft.ladyOfTheLake!
     const afterQuest = draft.quests.reduce((last, quest, index) => quest.status === "succeeded" || quest.status === "failed" ? index : last, -1)
-    lady.uses.push({ afterQuest, holder: lady.holder, target, alignment: getAlignment(draft, target) })
+    lady.uses.push({ afterQuest, holder: lady.holder, target, ...(alignment ? { alignment } : {}) })
     lady.holder = target
     beginNextQuest(draft, afterQuest + 1)
+}
+
+const showLoyalty = (draft: DraftState, action: ActionOf<"showLoyalty">) => {
+    expectStage(draft, action, ["loyalty"])
+    const check = draft.pendingLoyaltyCheck!
+    expectActor(draft, action, [check.target])
+    const { player, shown } = action
+    if (!isAlignment(shown)) {
+        throw new AvalonError("INVALID_LOYALTY_CARD", "A loyalty card is \"good\" or \"evil\"", { player, shown })
+    }
+    const showable = getLoyaltyCardsOf(draft, player)
+    if (!showable.includes(shown)) {
+        throw new AvalonError("LOYALTY_CARD_NOT_SHOWABLE", `Player ${player} cannot show the ${shown} loyalty card`, { player, shown, showable })
+    }
+    draft.loyaltyChecks = [...(draft.loyaltyChecks ?? []), { ...check, shown }]
+    delete draft.pendingLoyaltyCheck
+    switch (check.source) {
+        case "ladyOfTheLake":
+            finishLadyOfTheLake(draft, check.target)
+            break
+    }
 }
 
 const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
@@ -225,7 +265,7 @@ const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
 
 const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
     const allowedStages: Stage[] = draft.rule.allowEarlyAssassination
-        ? ["teamBuilding", "teamVote", "quest", "excalibur", "ladyOfTheLake", "assassination"]
+        ? ["teamBuilding", "teamVote", "quest", "excalibur", "ladyOfTheLake", "loyalty", "assassination"]
         : ["assassination"]
     expectStage(draft, action, allowedStages)
     const assassin = getAssassinSeat(draft)
@@ -257,6 +297,7 @@ export const applyAction = (state: GameState, action: GameAction): GameState => 
         case "playQuestCard": playQuestCard(draft, action); break
         case "useExcalibur": useExcalibur(draft, action); break
         case "useLadyOfTheLake": useLadyOfTheLake(draft, action); break
+        case "showLoyalty": showLoyalty(draft, action); break
         case "recruit": recruit(draft, action); break
         case "assassinate": assassinate(draft, action); break
         default:

@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女、王者之剑、兰斯洛特变体、大盒版角色和刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
+一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色和刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
 
 - **包名**：`@avalon-app/core`
 - **许可证**：MIT
@@ -21,10 +21,10 @@ pnpm add @avalon-app/core
 - **5–12 人规则预设**（11、12 人仅支持兰斯洛特规则），并可校验手写规则。
 - **纯函数、不可变的 reducer**：`applyAction(state, action)` 返回新状态；非法操作抛出 `AvalonError`，不改动任何状态。
 - **自包含、可 JSON 序列化的状态**：对局自带一份规则副本，可直接存储、网络传输与恢复。
-- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、刺客），并且只能出其角色允许的任务牌（`getPlayableCards`）。
-- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属，以及湖中仙女和王者之剑的私密结果。
-- **可选模块**：湖中仙女、王者之剑、三种兰斯洛特变体、提前刺杀。
-- **大盒版角色**：牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者，用 `withCharacters` 放进预设。大盒版的模块（盗贼、术士、信使、剧情牌）在后续版本加入。
+- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、被查验阵营的人、刺客），只能出其角色允许的任务牌（`getPlayableCards`），也只能出能出的忠诚卡（`getShowableLoyalty`）。
+- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女和王者之剑的私密结果。
+- **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、三种兰斯洛特变体、提前刺杀。
+- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎），用 `withCharacters` 放进预设。大盒版的模块（盗贼、术士、信使、剧情牌）在后续版本加入。
 - **可注入随机源**：默认不可预测（Web Crypto），测试与回放可使用带种子的随机源。
 
 ## 快速开始
@@ -83,6 +83,7 @@ function onPlayerMove(seat: number, move: GameAction) {
 | `quest` | `playQuestCard`（以及提前的 `useExcalibur`） | 每位队员各一次（持剑人此时即可做决定） |
 | `excalibur` | `useExcalibur` | 王者之剑持有者，仅当最后一张牌打出时他还没做决定 |
 | `ladyOfTheLake` | `useLadyOfTheLake` | 湖中仙女持有者 |
+| `loyalty` | `showLoyalty` | 被查验阵营的人（忠诚卡模式下湖中仙女查的人） |
 | `recruitment` | `recruit` | 刺客（仅当不可信的仆人在场） |
 | `assassination` | `assassinate` | 刺客，或被招揽后的不可信的仆人 |
 | `ended` | — | 见 `state.result` |
@@ -94,7 +95,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
                                                                 │
       失败 3 个任务 ──────────────────────────────────────────► ended，坏人胜
       成功 3 个任务 ─►（recruitment）─► assassination ─► ended（刺中梅林：坏人胜 · 刺空：好人胜）
-      其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake）─► 下一个任务、下一任队长 ─► teamBuilding
+      其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake（─► loyalty））─► 下一个任务、下一任队长 ─► teamBuilding
 ```
 
 `getPendingActions(state)` 会列出当前等待的操作以及可以执行的座位。
@@ -109,7 +110,8 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | `voteTeam` | `approve` | 所有人投完后，严格过半数即通过。 |
 | `playQuestCard` | `card` | 该座位能出的一张牌（见[任务牌](#任务牌)）。2.x 的写法 `success: true / false` 照样可用，等同于 `"success"` / `"fail"`。 |
 | `useExcalibur` | `target`（座位或 `null`） | 持剑人翻转另一名队员的牌，传 `null` 表示放弃。可以在 `quest` 阶段、队员出牌的同时提前决定：决定会保密，并在最后一张牌打出时生效，跳过 `excalibur` 阶段。 |
-| `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者。 |
+| `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者——忠诚卡模式下在他出完忠诚卡（`showLoyalty`）之后。 |
+| `showLoyalty` | `shown`（`"good"` / `"evil"`） | 被查验的人出一张忠诚卡，必须是 `getShowableLoyalty` 里的一张（见[查验阵营](#查验阵营)）。 |
 | `recruit` | `target` | 刺客猜谁是不可信的仆人。猜对了，他变成坏人，并代替刺客去刺杀。 |
 | `assassinate` | `target` | 刺中梅林则坏人胜，刺空则好人胜。 |
 
@@ -125,6 +127,8 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换；被招揽的不可信的仆人算坏人）。 |
 | `areLancelotsSwitched(state)` | 两位兰斯洛特当前是否处于转换状态。 |
 | `getPlayableCards(state, seat)` | 该座位此刻能出的牌；不在队里或已经出过牌时为空。引擎校验 `playQuestCard` 用的是同一份结果。 |
+| `getShowableLoyalty(state, seat)` | 该座位此刻能出的忠诚卡；没有被查验时为空。引擎校验 `showLoyalty` 用的是同一份结果。 |
+| `getLadyOfTheLakeMode(rule)` | `"classic"`、`"loyalty"`，没有湖中仙女时为 `undefined`；`true` 按 `"classic"` 算。 |
 | `getLegacyQuestCards(result)` | 把任务结果的牌按 2.x 的布尔值读出来（见[从 2.1 升级](#从-21-升级)）。 |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。不可信的仆人被招揽后，`getAssassinSeat` 返回他的座位。 |
 
@@ -135,7 +139,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | 选项 | 默认值 | 含义 |
 | --- | --- | --- |
 | `lancelot` | — | `"rule1"`、`"rule2"` 或 `"rule3"`（见下文），使用兰斯洛特预设（7–12 人）。 |
-| `ladyOfTheLake` | `false` | 湖中仙女，在第 2、3、4 个任务后使用，初始由首任队长右手边的玩家持有。 |
+| `ladyOfTheLake` | `false` | 湖中仙女，在第 2、3、4 个任务后使用，初始由首任队长右手边的玩家持有。`true` 或 `"classic"`：持有者直接得知目标的阵营。`"loyalty"`：改由目标出一张忠诚卡（见[查验阵营](#查验阵营)）；有诡术师或捣蛋鬼时必须用这个。 |
 | `excalibur` | `false` | 王者之剑。 |
 | `allowEarlyAssassination` | `false` | 刺客可在任意时刻刺杀，而不仅限于好人完成 3 个任务之后。 |
 
@@ -170,15 +174,30 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `lunatic` 疯子 | 坏人 | 每个任务都必须出失败牌。 |
 | `brute` 莽夫 | 坏人 | 只有前 3 个任务能出失败牌。 |
 | `revealer` 揭示者 | 坏人 | 第 2 个任务失败后向所有人亮明身份（`PlayerView.revealer`）。 |
+| `trickster` 诡术师 | 坏人 | 被查验阵营时两张忠诚卡都可以出。 |
+| `troublemaker` 捣蛋鬼 | 好人 | 被查验阵营时必须出坏人的忠诚卡；当第一任队长时，牧师看到的也是坏人。 |
 
-规则书建议 7 人以上使用，引擎不强制。用 `withCharacters` 把它们放进预设，好人、坏人人数不变，可见性规则也会一并补上：
+规则书建议前五个角色 7 人以上使用，诡术师、捣蛋鬼用在有查验阵营的局里；引擎都不强制。用 `withCharacters` 把它们放进预设，好人、坏人人数不变，可见性规则也会一并补上：
 
 ```typescript
 withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // 顶掉一个忠臣和爪牙
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
+withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 ```
 
-不传 `remove` 时，坏人角色顶掉爪牙，好人角色顶掉忠臣。不可信的仆人看到的是 `rule.assassin`，如果要换刺客，请在加他之前改好 `assassin`。
+不传 `remove` 时，坏人角色顶掉爪牙，好人角色顶掉忠臣。不可信的仆人看到的是 `rule.assassin`，如果要换刺客，请在加他之前改好 `assassin`。有诡术师或捣蛋鬼时，湖中仙女（如果开了）必须用忠诚卡：`validateRule`（以及 `withCharacters`、`createGame`）会拒绝 `ladyOfTheLake: true` 或 `"classic"`，`details.reason` 为 `"ladyOfTheLakeMode"`。
+
+### 查验阵营
+
+大盒版里，被查验的人拿到蓝、红两张忠诚卡，自己挑一张给查的人看。`ladyOfTheLake: "loyalty"` 时：
+
+1. 持有者选一个目标（`useLadyOfTheLake`），对局进入 `loyalty` 阶段，`state.pendingLoyaltyCheck` 记下 `{ source: "ladyOfTheLake", viewer, target }`。
+2. 目标出一张忠诚卡（`showLoyalty`）。能出哪张见 `getShowableLoyalty`（视图里是 `PlayerView.showableLoyalty`）：一般是自己当前的阵营（兰斯洛特按换过的算），捣蛋鬼是相反的阵营，诡术师两张都行。
+3. 结果追加到 `state.loyaltyChecks`，记成 `{ source, viewer, target, shown }`；湖中仙女交给目标，开始下一个任务。这个模式下湖中仙女自己的记录（`ladyOfTheLake.uses`）不带 `alignment`。
+
+谁查了谁是公开的；`shown` 只给查的人和被查的人看，游戏结束后公开。持有过湖中仙女的人仍然不能被查。
+
+牧师开局的查验对捣蛋鬼同样适用：捣蛋鬼当第一任队长时，牧师看到坏人。诡术师在开局没有可以选牌的动作，牧师看到的是他的真实阵营。
 
 ### 任务牌
 
@@ -198,9 +217,9 @@ withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove
 
 | `id` | 查看者 | 能看到 |
 | --- | --- | --- |
-| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、不可信的仆人 |
+| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、诡术师、不可信的仆人 |
 | `percivalSeesMerlinAndMorgana` | 派西维尔 | 梅林与莫甘娜，但分不清谁是谁 |
-| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦和不可信的仆人 |
+| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者、诡术师） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦和不可信的仆人 |
 | `lancelotsSeeEachOther` | 两位兰斯洛特（仅 `rule3`） | 彼此 |
 | `untrustworthyServantSeesAssassin` | 不可信的仆人（由 `withCharacters` 加入） | `rule.assassin` 那个角色 |
 
@@ -217,6 +236,7 @@ withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove
 - 游戏结束后，`players` 公开所有人的身份。
 - 启用提前刺杀时，只有刺客本人会被告知可以刺杀。
 - `playableCards` 在查看者还要出牌时列出他能出的牌；`startInfo` 是牧师得知的第一任队长阵营，只给牧师。
+- `showableLoyalty` 在查看者被查验阵营时列出他能出的忠诚卡。`pendingLoyaltyCheck`（谁在查谁）是公开的；`loyaltyChecks` 里的 `shown` 只给这次查验的双方，游戏结束后公开。
 - 揭示者（`revealer`）和刺客的招揽结果（`recruitment`）是公开的。
 
 不传 `seat` 即为观众视图。
@@ -259,8 +279,22 @@ withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove
 | `INVALID_EXCALIBUR_HOLDER` | 持剑人不是队员，或是队长本人。 |
 | `INVALID_EXCALIBUR_TARGET` | 目标不是另一名队员。 |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | 目标不是合法座位，或是持有者本人 / 曾经的持有者。 |
+| `INVALID_LOYALTY_CARD` | `shown` 不是 `"good"` 或 `"evil"`。 |
+| `LOYALTY_CARD_NOT_SHOWABLE` | 该座位不能出这张忠诚卡（`details.showable`）。 |
 | `INVALID_RECRUITMENT_TARGET` | 目标不是合法座位，或是刺客本人。 |
 | `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人。 |
+
+## 从 2.2 升级
+
+2.2（以及 2.1）保存的对局和规则照样能用；`STATE_VERSION` 仍是 3，`ladyOfTheLake: true` 仍是经典湖中仙女。有几个类型放宽了：
+
+| 2.2 | 2.3 |
+| --- | --- |
+| `Rule.ladyOfTheLake: boolean` | `boolean \| "classic" \| "loyalty"`；用 `getLadyOfTheLakeMode(rule)` 读 |
+| `LadyOfTheLakeUse.alignment: Alignment` | 可选：忠诚卡模式下没有，结果在 `LoyaltyCheck` 里 |
+| `Stage`、`GameAction` | 新阶段 `loyalty`、新操作 `showLoyalty` |
+
+对 `Stage` 或操作类型穷举的 `switch` 要补上新的分支。
 
 ## 从 2.1 升级
 

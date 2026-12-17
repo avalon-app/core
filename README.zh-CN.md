@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色和刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
+一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色、术士和盗贼，以及刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
 
 - **包名**：`@avalon-app/core`
 - **许可证**：MIT
@@ -24,7 +24,7 @@ pnpm add @avalon-app/core
 - **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、被查验阵营的人、刺客），只能出其角色允许的任务牌（`getPlayableCards`），也只能出能出的忠诚卡（`getShowableLoyalty`）。
 - **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女和王者之剑的私密结果。
 - **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、三种兰斯洛特变体、提前刺杀。
-- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎），用 `withCharacters` 放进预设。大盒版的模块（盗贼、术士、信使、剧情牌）在后续版本加入。
+- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎）；以及术士、盗贼两个模块（魔法牌；盗贼牌、监视标记和盗贼单独获胜）。用 `withCharacters` 放进预设。信使模块和剧情牌在后续版本加入。
 - **可注入随机源**：默认不可预测（Web Crypto），测试与回放可使用带种子的随机源。
 
 ## 快速开始
@@ -80,6 +80,7 @@ function onPlayerMove(seat: number, move: GameAction) {
 | --- | --- | --- |
 | `teamBuilding` | `proposeTeam` | 队长 |
 | `teamVote` | `voteTeam` | 每位玩家各一次 |
+| `watch` | `giveWatchToken` | 队长，组队通过后、有盗贼在场时（5～6 人局前两个任务不用） |
 | `quest` | `playQuestCard`（以及提前的 `useExcalibur`） | 每位队员各一次（持剑人此时即可做决定） |
 | `excalibur` | `useExcalibur` | 王者之剑持有者，仅当最后一张牌打出时他还没做决定 |
 | `ladyOfTheLake` | `useLadyOfTheLake` | 湖中仙女持有者 |
@@ -89,11 +90,12 @@ function onPlayerMove(seat: number, move: GameAction) {
 | `ended` | — | 见 `state.result` |
 
 ```
-teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) ─► 任务结算
-      ▲                   │                                     │
+teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─► (excalibur) ─► 任务结算
+      ▲                   │                                                │
       └── 下一任队长 ◄─────┴─ 否决（达到组队次数上限 ─► ended，坏人胜）
-                                                                │
-      失败 3 个任务 ──────────────────────────────────────────► ended，坏人胜
+                                                                           │
+      盗贼在本阵营第 3 个胜利的任务里出了第 2 张盗贼牌 ──────────────────► ended，盗贼单独获胜
+      失败 3 个任务 ─────────────────────────────────────────────────────► ended，坏人胜
       成功 3 个任务 ─►（recruitment）─► assassination ─► ended（刺中梅林：坏人胜 · 刺空：好人胜）
       其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake（─► loyalty））─► 下一个任务、下一任队长 ─► teamBuilding
 ```
@@ -108,6 +110,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | --- | --- | --- |
 | `proposeTeam` | `members`、`excaliburHolder?` | 座位不可重复，人数必须等于该任务的队伍人数。启用王者之剑时，队长必须把剑交给另一名队员。 |
 | `voteTeam` | `approve` | 所有人投完后，严格过半数即通过。 |
+| `giveWatchToken` | `target` | 队长把监视标记交给通过的队伍里的一名队员（队长在队里时也可以给自己）。见[术士和盗贼](#术士和盗贼)。 |
 | `playQuestCard` | `card` | 该座位能出的一张牌（见[任务牌](#任务牌)）。2.x 的写法 `success: true / false` 照样可用，等同于 `"success"` / `"fail"`。 |
 | `useExcalibur` | `target`（座位或 `null`） | 持剑人翻转另一名队员的牌，传 `null` 表示放弃。可以在 `quest` 阶段、队员出牌的同时提前决定：决定会保密，并在最后一张牌打出时生效，跳过 `excalibur` 阶段。 |
 | `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者——忠诚卡模式下在他出完忠诚卡（`showLoyalty`）之后。 |
@@ -122,12 +125,14 @@ teamBuilding ─► teamVote ─┬─ 通过 ─► quest ─► (excalibur) �
 | `getPendingActions(state)` | 当前等待的操作及可执行的座位。 |
 | `getPlayerView(state, seat?)` | 某个座位（或观众）有权知道的信息。 |
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | 正在进行的任务（无则为 `undefined` / `-1`）。 |
-| `getCurrentTeam(state)` | 正在投票或正在执行任务的队伍。 |
+| `getCurrentTeam(state)` | 正在投票、等监视标记或正在执行任务的队伍。 |
 | `getScore(state)` | `{ succeeded, failed }`。 |
 | `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换；被招揽的不可信的仆人算坏人）。 |
 | `areLancelotsSwitched(state)` | 两位兰斯洛特当前是否处于转换状态。 |
 | `getPlayableCards(state, seat)` | 该座位此刻能出的牌；不在队里或已经出过牌时为空。引擎校验 `playQuestCard` 用的是同一份结果。 |
 | `getShowableLoyalty(state, seat)` | 该座位此刻能出的忠诚卡；没有被查验时为空。引擎校验 `showLoyalty` 用的是同一份结果。 |
+| `getWinners(state)` | 游戏结束后赢了的座位；盗贼单独获胜时只有他一个。记战绩请直接用它，不要自己比阵营。 |
+| `getRogueTokens(stateOrView)` | `{ rogueSuccess, rogueFail }`：亮出过两种盗贼牌的任务各有几个。也可以传 `PlayerView`。 |
 | `getLadyOfTheLakeMode(rule)` | `"classic"`、`"loyalty"`，没有湖中仙女时为 `undefined`；`true` 按 `"classic"` 算。 |
 | `getLegacyQuestCards(result)` | 把任务结果的牌按 2.x 的布尔值读出来（见[从 2.1 升级](#从-21-升级)）。 |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。不可信的仆人被招揽后，`getAssassinSeat` 返回他的座位。 |
@@ -176,6 +181,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `revealer` 揭示者 | 坏人 | 第 2 个任务失败后向所有人亮明身份（`PlayerView.revealer`）。 |
 | `trickster` 诡术师 | 坏人 | 被查验阵营时两张忠诚卡都可以出。当第一任队长时，牧师看到的是好人。 |
 | `troublemaker` 捣蛋鬼 | 好人 | 被查验阵营时必须出坏人的忠诚卡；当第一任队长时，牧师看到的也是坏人。 |
+| `sorcererGood`、`sorcererEvil` 蓝方 / 红方术士 | 好人、坏人 | 能出魔法牌；红方术士不能出失败（术士模块，见下文）。 |
+| `rogueGood`、`rogueEvil` 蓝方 / 红方盗贼 | 好人、坏人 | 能出自己的盗贼牌，可能单独获胜（盗贼模块，见下文）。红方盗贼谁也不认识，也没人认识他。 |
 
 规则书建议前五个角色 7 人以上使用，诡术师、捣蛋鬼用在有查验阵营的局里；引擎都不强制。用 `withCharacters` 把它们放进预设，好人、坏人人数不变，可见性规则也会一并补上：
 
@@ -183,6 +190,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // 顶掉一个忠臣和爪牙
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
+withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
+withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // 也可以只放一个盗贼
 ```
 
 不传 `remove` 时，坏人角色顶掉爪牙，好人角色顶掉忠臣。不可信的仆人看到的是 `rule.assassin`，如果要换刺客，请在加他之前改好 `assassin`。有诡术师或捣蛋鬼时，湖中仙女（如果开了）必须用忠诚卡：`validateRule`（以及 `withCharacters`、`createGame`）会拒绝 `ladyOfTheLake: true` 或 `"classic"`，`details.reason` 为 `"ladyOfTheLakeMode"`。
@@ -199,6 +208,20 @@ withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster",
 
 牧师开局的查验也算查验阵营：捣蛋鬼当第一任队长时，牧师看到坏人；诡术师当第一任队长时（开局没有选牌的动作），牧师看到好人。
 
+### 术士和盗贼
+
+**术士**（`sorcererGood`、`sorcererEvil`，两个一起放；只放一个时 `validateRule` 拒绝，`details.reason` 为 `"sorcererCharacters"`）：两个术士都能出 `magic` 代替 `success`，红方术士不能出 `fail`。魔法牌是单数张时反转任务结果（1 失败 + 1 魔法 = 成功；1 失败 + 2 魔法 = 失败；只有 1 魔法 = 失败）。可选规则「红方术士开局不亮明身份」写成 `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`：`evilSeesEvil` 里看不到他，但他仍然认识队友，梅林也仍然看得到他。
+
+**盗贼**（`rogueGood`、`rogueEvil`，可以只放一个）：
+
+- 蓝方盗贼除了本阵营能出的牌，还能出 `rogueSuccess`（算成功）；红方盗贼还能出 `rogueFail`（算失败）。
+- **监视标记**：组队通过后进入 `watch` 阶段，队长把标记交给一名队员（`giveWatchToken`）；拿着标记的盗贼这一轮不能出盗贼牌。5～6 人局前两个任务不用。谁拿着是公开的（`team.watchTokenHolder`）。
+- **盗贼标记**：亮出的牌里有盗贼牌的任务各记一个标记，`getRogueTokens` 计数。
+- **单独获胜**：盗贼所在阵营赢下的第 3 个任务里有他的盗贼牌，而且他之前的任务里也出过，他立即单独获胜，不进招揽和刺杀。`result` 为 `{ winner: <他的阵营>, reason: "rogueSoloWin", soloWinner: <座位> }`，赢的只有他一个，同阵营的人也算输。
+- **部分胜利**：盗贼所在阵营在第 5 个任务之后才赢、他没有单独获胜时，`result.partialWinner` 是他的座位，他仍然算赢。
+
+`getWinners(state)` 已经把这些都算进去了。术士、盗贼可以同局，也可以和其他角色一起放。
+
 ### 任务牌
 
 任务牌按种类记录（`QuestCardKind`），每种怎么算见 `QUEST_CARDS`：
@@ -207,19 +230,21 @@ withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster",
 | --- | --- | --- |
 | `success` | 成功 | 除疯子外所有人 |
 | `fail` | 失败 | 坏人（莽夫只限第 1–3 个任务） |
-| `rogueSuccess`、`rogueFail` | 成功、失败 | 留给盗贼模块 |
-| `magic` | 不算成败，单数张反转结果 | 留给术士模块 |
+| `rogueSuccess`、`rogueFail` | 成功、失败 | 蓝方盗贼、红方盗贼，拿着监视标记时不能出 |
+| `magic` | 不算成败，单数张反转结果 | 两个术士 |
 | `goodMessage`、`evilMessage` | 成功、失败 | 留给信使模块 |
 
-算作失败的牌达到 `failsRequired` 张时任务失败。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序排列，不会暴露谁出了哪张。
+算作失败的牌达到 `failsRequired` 张时任务失败，然后魔法牌是单数张时再反转结果。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序排列，不会暴露谁出了哪张。
+
+王者之剑让目标把牌换成一张算法相反的普通牌：算成功的牌（包括 `rogueSuccess`）换成 `fail`，算失败的换成 `success`，`magic` 换成 `success`（等于取消它的反转）。这样换掉的盗贼牌不记盗贼标记。`excalibur.originalCard` 仍是原来出的那张。
 
 ### 可见性规则
 
 | `id` | 查看者 | 能看到 |
 | --- | --- | --- |
-| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、诡术师、不可信的仆人 |
+| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、诡术师、红方术士、不可信的仆人（看不到红方盗贼） |
 | `percivalSeesMerlinAndMorgana` | 派西维尔 | 梅林与莫甘娜，但分不清谁是谁 |
-| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者、诡术师） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦和不可信的仆人 |
+| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者、诡术师、红方术士） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦、不可信的仆人、红方盗贼，也看不到不亮明身份的红方术士（`sorcererEvilHidden`） |
 | `lancelotsSeeEachOther` | 两位兰斯洛特（仅 `rule3`） | 彼此 |
 | `untrustworthyServantSeesAssassin` | 不可信的仆人（由 `withCharacters` 加入） | `rule.assassin` 那个角色 |
 
@@ -238,6 +263,8 @@ withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster",
 - `playableCards` 在查看者还要出牌时列出他能出的牌；`startInfo` 是牧师得知的第一任队长阵营，只给牧师。
 - `showableLoyalty` 在查看者被查验阵营时列出他能出的忠诚卡。`pendingLoyaltyCheck`（谁在查谁）是公开的；`loyaltyChecks` 里的 `shown` 只给这次查验的双方，游戏结束后公开。
 - 揭示者（`revealer`）和刺客的招揽结果（`recruitment`）是公开的。
+- 监视标记在谁手里（`teams[i].watchTokenHolder`）是公开的；任务结果里的盗贼牌也是（`getRogueTokens(view)`）。
+- 盗贼单独获胜、部分胜利时，`result` 带上 `soloWinner`、`partialWinner`。
 
 不传 `seat` 即为观众视图。
 
@@ -274,6 +301,7 @@ withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster",
 | `GOOD_MUST_SUCCEED` | 好人试图出失败牌。 |
 | `INVALID_QUEST_CARD` | `card` 不是 `QuestCardKind`，或 `card` 和 `success` 对不上。 |
 | `CARD_NOT_PLAYABLE` | 该座位在这个任务上不能出这张牌（`details.playable`）。 |
+| `INVALID_WATCH_TOKEN_TARGET` | 监视标记的目标不是这支队伍的队员。 |
 | `EXCALIBUR_DISABLED` | 未启用王者之剑的对局中指定了持剑人，或发送了 `useExcalibur`。 |
 | `EXCALIBUR_HOLDER_REQUIRED` | 启用了王者之剑，但提名时没有指定持剑人。 |
 | `INVALID_EXCALIBUR_HOLDER` | 持剑人不是队员，或是队长本人。 |
@@ -283,6 +311,21 @@ withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster",
 | `LOYALTY_CARD_NOT_SHOWABLE` | 该座位不能出这张忠诚卡（`details.showable`）。 |
 | `INVALID_RECRUITMENT_TARGET` | 目标不是合法座位，或是刺客本人。 |
 | `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人。 |
+
+## 从 2.3 升级
+
+2.3（以及更早）保存的对局和规则照样能用：`STATE_VERSION` 仍是 3，新字段都是可选的。新增的东西如下，穷举的代码可能要补分支：
+
+| 位置 | 2.4 |
+| --- | --- |
+| `CharacterKey` | `sorcererGood`、`sorcererEvil`、`rogueGood`、`rogueEvil` |
+| `Stage`、`GameAction` | 阶段 `watch`、操作 `giveWatchToken` |
+| `Team`、`TeamView` | `watchTokenHolder?` |
+| `WinReason`、`GameResult` | `rogueSoloWin`；`soloWinner?`、`partialWinner?` |
+| `CharacterChanges` | `sorcererEvilHidden?` |
+| 查询函数 | `getWinners`、`getRogueTokens` |
+
+王者之剑现在能换所有种类的牌（见[任务牌](#任务牌)）；之前只能出 `success`、`fail` 两种。
 
 ## 从 2.2 升级
 

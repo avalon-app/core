@@ -22,7 +22,8 @@ export type {
 // Queries
 export {
     areLancelotsSwitched, getAlignment, getAssassinSeat, getCurrentQuest, getCurrentQuestIndex, getCurrentTeam,
-    getLegacyQuestCards, getPendingActions, getPlayableCards, getScore, getSeatsOf, getShowableLoyalty
+    getLegacyQuestCards, getPendingActions, getPlayableCards, getRogueTokens, getScore, getSeatsOf, getShowableLoyalty,
+    getWinners
 } from "./selectors"
 export { getPlayerView } from "./view"
 export type { KnownPlayer, LadyOfTheLakeUseView, LoyaltyCheckView, PlayerView, QuestView, TeamView } from "./view"

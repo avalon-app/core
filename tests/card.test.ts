@@ -50,6 +50,15 @@ describe("switchQuestCard", () => {
         expect(switchQuestCard("success")).toBe("fail")
         expect(switchQuestCard("fail")).toBe("success")
     })
+
+    it("swaps any other card for a standard card that counts the other way", () => {
+        expect(switchQuestCard("rogueSuccess")).toBe("fail")
+        expect(switchQuestCard("rogueFail")).toBe("success")
+        expect(switchQuestCard("goodMessage")).toBe("fail")
+        expect(switchQuestCard("evilMessage")).toBe("success")
+        // A magic card counts as neither: it becomes a success, which cancels its reversal.
+        expect(switchQuestCard("magic")).toBe("success")
+    })
 })
 
 describe("getLegacyQuestCards", () => {

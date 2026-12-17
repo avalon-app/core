@@ -3,7 +3,7 @@ import { Alignment } from './character';
 import { AvalonError } from './error';
 import {
     afterQuestResolved, assertSeat, beginNextQuest, canAssassinate, cloneState, DraftState, endGame, isSeat,
-    isTeamProposalLimitReached, nextSeat, startTeamBuilding
+    isTeamProposalLimitReached, nextSeat, startTeamBuilding, usesWatchToken
 } from './internal';
 import { getLadyOfTheLakeMode } from './rule';
 import { getAlignment, getAssassinSeat, getCurrentQuestIndex, getLoyaltyCardsOf, getPlayableCardsOnQuest } from './selectors';
@@ -79,7 +79,7 @@ const voteTeam = (draft: DraftState, action: ActionOf<"voteTeam">) => {
     expectStage(draft, action, ["teamVote"])
     assertSeat(draft, action.player)
     expectBoolean(action.approve, { player: action.player, approve: action.approve })
-    const { questIndex, quest, team } = currentQuestAndTeam(draft)
+    const { questIndex, team } = currentQuestAndTeam(draft)
     if (team.votes[action.player] !== null) {
         throw new AvalonError("ALREADY_ACTED", `Player ${action.player} has already voted`, { action: action.type, player: action.player })
     }
@@ -90,15 +90,34 @@ const voteTeam = (draft: DraftState, action: ActionOf<"voteTeam">) => {
 
     const approvals = team.votes.filter(vote => vote === true).length
     team.approved = approvals * 2 > team.votes.length
-    if (team.approved) {
-        draft.stage = "quest"
-        quest.pendingCards = []
+    if (team.approved && usesWatchToken(draft, questIndex)) {
+        draft.stage = "watch"
+    } else if (team.approved) {
+        startQuest(draft)
     } else if (isTeamProposalLimitReached(draft, questIndex)) {
         endGame(draft, "evil", "teamProposalLimitReached")
     } else {
         draft.leader = nextSeat(draft.leader, draft.characters.length)
         startTeamBuilding(draft, questIndex, false)
     }
+}
+
+/** The approved team starts playing its quest cards. */
+const startQuest = (draft: DraftState) => {
+    draft.stage = "quest"
+    currentQuestAndTeam(draft).quest.pendingCards = []
+}
+
+const giveWatchToken = (draft: DraftState, action: ActionOf<"giveWatchToken">) => {
+    expectStage(draft, action, ["watch"])
+    expectActor(draft, action, [draft.leader])
+    const { team } = currentQuestAndTeam(draft)
+    const { target } = action
+    if (!team.members.includes(target)) {
+        throw new AvalonError("INVALID_WATCH_TOKEN_TARGET", "The watch token must go to a team member", { target, members: team.members })
+    }
+    team.watchTokenHolder = target
+    startQuest(draft)
 }
 
 /** The card a `playQuestCard` plays: `card`, or the 2.x `success` boolean. */
@@ -173,9 +192,10 @@ const useExcalibur = (draft: DraftState, action: ActionOf<"useExcalibur">) => {
 /**
  * Resolves a quest once every card is in, in this order:
  *
- * 1. Excalibur switches the target's card.
+ * 1. Excalibur switches the target's card (see `switchQuestCard`).
  * 2. Count the cards that count as fails against `failsRequired`; an odd number of magic cards reverses the result.
- * 3. `afterQuestResolved`: the revealer, then three wins or losses, recruitment, assassination, Lady of the Lake.
+ * 3. `afterQuestResolved`: a rogue's solo win, the revealer, then three wins or losses, recruitment, assassination,
+ *    Lady of the Lake.
  */
 const resolveQuest = (draft: DraftState, questIndex: number, excaliburTarget: number | null) => {
     const quest = draft.quests[questIndex]
@@ -265,7 +285,7 @@ const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
 
 const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
     const allowedStages: Stage[] = draft.rule.allowEarlyAssassination
-        ? ["teamBuilding", "teamVote", "quest", "excalibur", "ladyOfTheLake", "loyalty", "assassination"]
+        ? ["teamBuilding", "teamVote", "watch", "quest", "excalibur", "ladyOfTheLake", "loyalty", "assassination"]
         : ["assassination"]
     expectStage(draft, action, allowedStages)
     const assassin = getAssassinSeat(draft)
@@ -294,6 +314,7 @@ export const applyAction = (state: GameState, action: GameAction): GameState => 
     switch (action?.type) {
         case "proposeTeam": proposeTeam(draft, action); break
         case "voteTeam": voteTeam(draft, action); break
+        case "giveWatchToken": giveWatchToken(draft, action); break
         case "playQuestCard": playQuestCard(draft, action); break
         case "useExcalibur": useExcalibur(draft, action); break
         case "useLadyOfTheLake": useLadyOfTheLake(draft, action); break

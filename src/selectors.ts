@@ -18,10 +18,11 @@ export const getCurrentQuest = (state: GameState): Quest | undefined => {
 }
 
 /**
- * The team being voted on or carrying out the quest. Undefined while the leader is still choosing.
+ * The team being voted on, receiving the watch token or carrying out the quest. Undefined while the leader is still
+ * choosing.
  */
 export const getCurrentTeam = (state: GameState): Team | undefined => {
-    if (state.stage !== "teamVote" && state.stage !== "quest" && state.stage !== "excalibur") {
+    if (state.stage !== "teamVote" && state.stage !== "watch" && state.stage !== "quest" && state.stage !== "excalibur") {
         return undefined
     }
     const quest = getCurrentQuest(state)
@@ -89,6 +90,17 @@ export const getAssassinSeat = (state: GameState): number | undefined => {
  * `getPlayableCards` is the public form.
  */
 export const getPlayableCardsOnQuest = (state: GameState, seat: number, questIndex: number): QuestCardKind[] => {
+    const quest = state.quests[questIndex]
+    const watched = quest.teams[quest.teams.length - 1]?.watchTokenHolder === seat
+    switch (state.characters[seat]) {
+        case "sorcererGood":
+        case "sorcererEvil":
+            return ["success", "magic"]
+        case "rogueGood":
+            return watched ? ["success"] : ["success", "rogueSuccess"]
+        case "rogueEvil":
+            return watched ? ["success", "fail"] : ["success", "fail", "rogueFail"]
+    }
     if (getAlignment(state, seat) === "good") {
         return ["success"]
     }
@@ -109,6 +121,9 @@ export const getPlayableCardsOnQuest = (state: GameState, seat: number, questInd
  * - Good players: `success` only.
  * - Evil players: `success` or `fail`; the lunatic only `fail`; the brute `fail` only on the first three quests.
  * - Lancelots play by their current alignment.
+ * - Sorcerers: `success` or `magic` — the evil one never `fail`.
+ * - Rogues: what their side may play, plus their rogue card (`rogueSuccess` for the good rogue, `rogueFail` for the
+ *   evil one) unless they hold the watch token.
  *
  * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
  */
@@ -174,6 +189,37 @@ export const getLegacyQuestCards = (result: Pick<QuestResult, "cards">): boolean
 }
 
 /**
+ * The quests as far as their results go: a `GameState` or a `PlayerView`.
+ */
+type QuestResults = { readonly quests: readonly { readonly result?: Pick<QuestResult, "cards"> }[] }
+
+/**
+ * The rogue tokens on the board (rogue module), from a state or a player view: one for each quest whose revealed
+ * cards include a rogue success (`rogueSuccess`) or a rogue fail (`rogueFail`). Public. A rogue wins alone when the
+ * third quest his side wins brings his count to two or more.
+ */
+export const getRogueTokens = (game: QuestResults): { readonly rogueSuccess: number; readonly rogueFail: number } => {
+    const count = (card: QuestCardKind) => game.quests.filter(quest => quest.result?.cards.includes(card)).length
+    return { rogueSuccess: count("rogueSuccess"), rogueFail: count("rogueFail") }
+}
+
+/**
+ * The seats that won, in seat order; empty until the game has ended. Usually every seat whose final alignment is the
+ * winner (Lancelots as switched, a recruited untrustworthy servant evil). After a rogue's solo win, only the rogue
+ * (`result.soloWinner`): his own side lost too. A rogue with a partial victory (`result.partialWinner`) is included.
+ */
+export const getWinners = (state: GameState): number[] => {
+    const { result } = state
+    if (state.stage !== "ended" || !result) {
+        return []
+    }
+    if (result.soloWinner !== undefined) {
+        return [result.soloWinner]
+    }
+    return state.characters.flatMap((_, seat) => getAlignment(state, seat) === result.winner ? [seat] : [])
+}
+
+/**
  * What the game is waiting for, and who may do it. Empty once the game has ended.
  *
  * Some entries are secret, so never send the result of this function to players (`getPlayerView` filters them):
@@ -193,6 +239,9 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
             if (team) {
                 pending.push({ type: "voteTeam", players: team.votes.flatMap((vote, seat) => vote === null ? [seat] : []) })
             }
+            break
+        case "watch":
+            pending.push({ type: "giveWatchToken", players: [state.leader] })
             break
         case "quest":
             if (team && quest) {

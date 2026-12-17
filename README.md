@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake (classic or with loyalty cards), Excalibur, the Lancelot variants, the Big Box characters and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
+A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake (classic or with loyalty cards), Excalibur, the Lancelot variants, the Big Box characters, sorcerers and rogues, and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
 
 - **Package**: `@avalon-app/core`
 - **License**: MIT
@@ -24,7 +24,7 @@ pnpm add @avalon-app/core
 - **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, the player whose loyalty is checked, assassin), plays only the quest cards its character allows (`getPlayableCards`) and shows only the loyalty cards it may (`getShowableLoyalty`).
 - **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, the loyalty cards shown to others, and the private results of Lady of the Lake and Excalibur.
 - **Optional modules**: Lady of the Lake (classic, or with the Big Box loyalty cards), Excalibur, three Lancelot variants, early assassination.
-- **Big Box characters**: all seven that join on their own — the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute, the revealer, the trickster and the troublemaker (who may / must lie when their loyalty is checked). `withCharacters` swaps them into a preset. The Big Box modules (rogues, sorcerers, messengers, plot cards) follow in later releases.
+- **Big Box characters**: all seven that join on their own — the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute, the revealer, the trickster and the troublemaker (who may / must lie when their loyalty is checked) — and the sorcerer and rogue modules (magic cards; rogue cards, the watch token and the rogues' solo wins). `withCharacters` swaps them into a preset. The messenger module and the plot cards follow in later releases.
 - **Injectable randomness**: unpredictable by default (Web Crypto), seedable for tests and replays.
 
 ## Quick Start
@@ -80,6 +80,7 @@ Persisted games carry `state.version`. The engine reads the current `STATE_VERSI
 | --- | --- | --- |
 | `teamBuilding` | `proposeTeam` | the leader |
 | `teamVote` | `voteTeam` | every player, once |
+| `watch` | `giveWatchToken` | the leader, once the team is approved, when a rogue is in play (not on the first two quests with 5–6 players) |
 | `quest` | `playQuestCard` (and an early `useExcalibur`) | every team member, once (the Excalibur holder may already decide) |
 | `excalibur` | `useExcalibur` | the Excalibur holder, only if they had not decided by the time the last card was played |
 | `ladyOfTheLake` | `useLadyOfTheLake` | the Lady of the Lake holder |
@@ -89,11 +90,12 @@ Persisted games carry `state.version`. The engine reads the current `STATE_VERSI
 | `ended` | — | see `state.result` |
 
 ```
-teamBuilding ─► teamVote ─┬─ approved ─► quest ─► (excalibur) ─► quest resolved
-      ▲                   │                                           │
+teamBuilding ─► teamVote ─┬─ approved ─► (watch) ─► quest ─► (excalibur) ─► quest resolved
+      ▲                   │                                                       │
       └── next leader ◄───┴─ rejected  (proposal limit reached ─► ended, evil wins)
-                                                                      │
-      3 quests failed ──────────────────────────────────────────────► ended, evil wins
+                                                                                  │
+      a rogue's second rogue card on his side's third win ──────────────────────► ended, the rogue wins alone
+      3 quests failed ──────────────────────────────────────────────────────────► ended, evil wins
       3 quests succeeded ─► (recruitment) ─► assassination ─► ended (Merlin hit: evil wins · missed: good wins)
       otherwise ─► (ladyOfTheLake (─► loyalty) after quests 2–4) ─► next quest, next leader ─► teamBuilding
 ```
@@ -108,6 +110,7 @@ Every action has a `type` and the acting `player` (seat).
 | --- | --- | --- |
 | `proposeTeam` | `members`, `excaliburHolder?` | Distinct seats, exactly the quest's team size. With Excalibur, the leader must give it to another team member. |
 | `voteTeam` | `approve` | The team is approved by a strict majority, once every player has voted. |
+| `giveWatchToken` | `target` | The leader gives the watch token to a member of the approved team (the leader too, if on it). See [Sorcerers and Rogues](#sorcerers-and-rogues). |
 | `playQuestCard` | `card` | A card the seat may play (see [Quest Cards](#quest-cards)). The 2.x form `success: true / false` still works and means `"success"` / `"fail"`. |
 | `useExcalibur` | `target` (seat or `null`) | The holder switches another team member's card, or declines with `null`. They may decide during `quest` while the cards are being played: the decision stays secret and is applied as the last card comes in, skipping the `excalibur` stage. |
 | `useLadyOfTheLake` | `target` | Not the holder or a former holder. The target becomes the next holder — with loyalty cards, once they have shown one (`showLoyalty`). |
@@ -122,12 +125,14 @@ Every action has a `type` and the acting `player` (seat).
 | `getPendingActions(state)` | The actions the game waits for and who may perform them. |
 | `getPlayerView(state, seat?)` | What one seat (or a spectator) may know. |
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | The quest being played (or `undefined` / `-1`). |
-| `getCurrentTeam(state)` | The team being voted on or on the quest. |
+| `getCurrentTeam(state)` | The team being voted on, receiving the watch token or on the quest. |
 | `getScore(state)` | `{ succeeded, failed }`. |
 | `getAlignment(state, seat)` | The seat's current alignment (Lancelots may switch; a recruited untrustworthy servant is evil). |
 | `areLancelotsSwitched(state)` | Whether the Lancelots are currently swapped. |
 | `getPlayableCards(state, seat)` | The cards the seat may play now — empty unless it is on the team and has not played. The engine checks `playQuestCard` against the same list. |
 | `getShowableLoyalty(state, seat)` | The loyalty cards the seat may show now — empty unless its loyalty is being checked. The engine checks `showLoyalty` against the same list. |
+| `getWinners(state)` | The seats that won, once the game has ended — only the rogue after his solo win. Use it to record wins rather than comparing alignments yourself. |
+| `getRogueTokens(stateOrView)` | `{ rogueSuccess, rogueFail }`: how many quests show each rogue card. Works on a `PlayerView` too. |
 | `getLadyOfTheLakeMode(rule)` | `"classic"`, `"loyalty"` or `undefined` (no Lady of the Lake); `true` reads as `"classic"`. |
 | `getLegacyQuestCards(result)` | A quest result's cards read as 2.x booleans (see [Upgrading from 2.1](#upgrading-from-21)). |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | Seat lookups. `getAssassinSeat` is the recruited untrustworthy servant's seat once he has been recruited. |
@@ -176,6 +181,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `revealer` | evil | Is revealed to everyone once two quests have failed (`PlayerView.revealer`). |
 | `trickster` | evil | May show either loyalty card when his loyalty is checked. If he is the first leader, the cleric sees him as good. |
 | `troublemaker` | good | Must show the evil loyalty card when his loyalty is checked — to the cleric too, if he is the first leader. |
+| `sorcererGood`, `sorcererEvil` | good, evil | May play magic cards; the evil sorcerer never plays fail (sorcerer module, see below). |
+| `rogueGood`, `rogueEvil` | good, evil | May play their rogue card, and may win alone (rogue module, see below). Nobody knows the evil rogue, nor he anyone. |
 
 The rulebook recommends the first five from 7 players, and the trickster and troublemaker for games that check loyalty; the engine enforces neither. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
 
@@ -183,6 +190,8 @@ The rulebook recommends the first five from 7 players, and the trickster and tro
 withCharacters(createRule(8), { add: ["cleric", "lunatic"] });                       // replaces a loyal servant and the minion
 withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove: ["loyalServant", "oberon"] });
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
+withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
+withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // or just one rogue
 ```
 
 Without `remove`, each evil character replaces a minion and each good one a loyal servant. Set `assassin` before adding the untrustworthy servant, since he is shown `rule.assassin`. With the trickster or troublemaker in play, a Lady of the Lake must use loyalty cards: `validateRule` (and so `withCharacters` and `createGame`) rejects `ladyOfTheLake: true` or `"classic"` with `details.reason` `"ladyOfTheLakeMode"`.
@@ -199,6 +208,20 @@ Everyone knows who checks whom; only the viewer and the target see `shown`, unti
 
 The cleric's start-of-game check is a loyalty check too: a troublemaker first leader shows evil, and a trickster first leader, who has no move at night to choose a card with, shows good.
 
+### Sorcerers and Rogues
+
+**Sorcerers** (`sorcererGood`, `sorcererEvil`, always both — `validateRule` rejects one alone with `details.reason` `"sorcererCharacters"`): both may play `magic` instead of `success`; the evil sorcerer may not play `fail`. An odd number of magic cards reverses a quest's result (one fail + one magic succeeds; one fail + two magic fails; one magic alone fails). The optional rule where the evil sorcerer does not reveal himself is `withCharacters(rule, { add: [...], sorcererEvilHidden: true })`: he stays out of what `evilSeesEvil` shows, but still sees his team, and Merlin still sees him.
+
+**Rogues** (`rogueGood`, `rogueEvil`, one or both):
+
+- The good rogue may play `rogueSuccess` (counts as a success), the evil rogue `rogueFail` (counts as a fail), besides what their side may play.
+- **Watch token**: once a team is approved the game enters `watch`, and the leader gives the token to a team member (`giveWatchToken`); a rogue holding it may not play his rogue card on that quest. Not used on the first two quests with five or six players. The holder is public (`team.watchTokenHolder`).
+- **Rogue tokens**: every quest whose revealed cards include a rogue card leaves a token; `getRogueTokens` counts them.
+- **Solo win**: when the third quest a rogue's side wins includes his rogue card and he played it on an earlier quest too, he wins alone at once — no recruitment or assassination. `result` is `{ winner: <his side>, reason: "rogueSoloWin", soloWinner: <seat> }`, and only he is a winner: his own side loses too.
+- **Partial victory**: when a rogue's side wins after the fifth quest and he did not win alone, `result.partialWinner` is his seat. He still counts among the winners.
+
+`getWinners(state)` applies all of this. Rogues and sorcerers may be combined with each other and with the other characters.
+
 ### Quest Cards
 
 Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each one counts:
@@ -207,19 +230,21 @@ Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each 
 | --- | --- | --- |
 | `success` | success | everyone but the lunatic |
 | `fail` | fail | evil players (the brute only on quests 1–3) |
-| `rogueSuccess`, `rogueFail` | success, fail | reserved for the rogue module |
-| `magic` | neither; an odd number reverses the result | reserved for the sorcerer module |
+| `rogueSuccess`, `rogueFail` | success, fail | the good rogue, the evil rogue — not while holding the watch token |
+| `magic` | neither; an odd number reverses the result | both sorcerers |
 | `goodMessage`, `evilMessage` | success, fail | reserved for the messenger module |
 
-A quest fails when at least `failsRequired` cards count as fails. `QuestResult.cards` lists the cards in the `QUEST_CARDS` order, so it never tells who played what.
+A quest fails when at least `failsRequired` cards count as fails; an odd number of magic cards then reverses the result. `QuestResult.cards` lists the cards in the `QUEST_CARDS` order, so it never tells who played what.
+
+Excalibur swaps the target's card for a standard card that counts the other way: a card that counts as a success (`rogueSuccess` included) becomes `fail`, one that counts as a fail becomes `success`, and `magic` becomes `success`, which cancels its reversal. A rogue card switched this way leaves no rogue token. `excalibur.originalCard` keeps the card that was played.
 
 ### Visibility Rules
 
 | `id` | Viewers | They see |
 | --- | --- | --- |
-| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer, trickster and untrustworthy servant |
+| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer, trickster, evil sorcerer and untrustworthy servant (not the evil rogue) |
 | `percivalSeesMerlinAndMorgana` | Percival | Merlin and Morgana, without knowing which is which |
-| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer, trickster) | each other and the evil Lancelot (identified as such); not Oberon, nor the untrustworthy servant |
+| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer, trickster, evil sorcerer) | each other and the evil Lancelot (identified as such); not Oberon, the untrustworthy servant or the evil rogue, nor a hidden evil sorcerer (`sorcererEvilHidden`) |
 | `lancelotsSeeEachOther` | both Lancelots (`rule3` only) | each other |
 | `untrustworthyServantSeesAssassin` | the untrustworthy servant (added by `withCharacters`) | the character in `rule.assassin` |
 
@@ -238,6 +263,8 @@ Use the `id` to localise the hint you show.
 - `playableCards` lists the cards the viewer may play while they have one to play; `startInfo` holds the cleric's knowledge of the first leader's alignment, for the cleric only.
 - `showableLoyalty` lists the loyalty cards the viewer may show while their loyalty is checked. `pendingLoyaltyCheck` (who checks whom) is public; in `loyaltyChecks`, `shown` is only given to the check's viewer and target, and to everyone once the game has ended.
 - The revealer (`revealer`) and the assassin's recruitment guess (`recruitment`) are public.
+- The watch token holder (`teams[i].watchTokenHolder`) is public; so are the rogue cards in quest results (`getRogueTokens(view)`).
+- `result` carries `soloWinner` and `partialWinner` when a rogue won alone or partially.
 
 Omit `seat` for a spectator view.
 
@@ -274,6 +301,7 @@ Every invalid call throws an `AvalonError` with a stable `code` and optional `de
 | `GOOD_MUST_SUCCEED` | A good player tried to play a fail card. |
 | `INVALID_QUEST_CARD` | `card` is not a `QuestCardKind`, or `card` and `success` disagree. |
 | `CARD_NOT_PLAYABLE` | The seat may not play that card on this quest (`details.playable`). |
+| `INVALID_WATCH_TOKEN_TARGET` | The watch token's target is not a member of the team. |
 | `EXCALIBUR_DISABLED` | An Excalibur holder was given, or `useExcalibur` sent, in a game without Excalibur. |
 | `EXCALIBUR_HOLDER_REQUIRED` | Excalibur is in play but the proposal names no holder. |
 | `INVALID_EXCALIBUR_HOLDER` | The holder is not a team member, or is the leader. |
@@ -283,6 +311,21 @@ Every invalid call throws an `AvalonError` with a stable `code` and optional `de
 | `LOYALTY_CARD_NOT_SHOWABLE` | The seat may not show that loyalty card (`details.showable`). |
 | `INVALID_RECRUITMENT_TARGET` | The target is not a seat, or is the assassin. |
 | `INVALID_ASSASSINATION_TARGET` | The target is not a seat, or is the assassin. |
+
+## Upgrading from 2.3
+
+Games and rules saved by 2.3 (and earlier) play on unchanged: `STATE_VERSION` is still 3 and every new field is optional. What is new, and may need a case in exhaustive code:
+
+| Where | 2.4 |
+| --- | --- |
+| `CharacterKey` | `sorcererGood`, `sorcererEvil`, `rogueGood`, `rogueEvil` |
+| `Stage`, `GameAction` | stage `watch`, action `giveWatchToken` |
+| `Team`, `TeamView` | `watchTokenHolder?` |
+| `WinReason`, `GameResult` | `rogueSoloWin`; `soloWinner?`, `partialWinner?` |
+| `CharacterChanges` | `sorcererEvilHidden?` |
+| Queries | `getWinners`, `getRogueTokens` |
+
+Excalibur now switches every kind of card (see [Quest Cards](#quest-cards)); before, only `success` and `fail` could be played.
 
 ## Upgrading from 2.2
 

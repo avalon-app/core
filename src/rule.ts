@@ -29,6 +29,9 @@ export const LADY_OF_THE_LAKE_MODES: readonly LadyOfTheLakeMode[] = ["classic", 
 /** Characters who may show a loyalty card other than their alignment, which the classic Lady of the Lake would bypass. */
 const LOYALTY_LIARS: readonly CharacterKey[] = ["trickster", "troublemaker"]
 
+/** The sorcerer module plays with both sorcerers. */
+const SORCERERS: readonly CharacterKey[] = ["sorcererGood", "sorcererEvil"]
+
 /**
  * The configuration of one quest.
  */
@@ -267,6 +270,10 @@ export const validateRule = (rule: Rule): void => {
     if (!isLadyOfTheLakeSetting(rule.ladyOfTheLake)) {
         invalid("unknownLadyOfTheLakeMode", "unknown Lady of the Lake mode", { ladyOfTheLake: rule.ladyOfTheLake })
     }
+    const sorcerers = SORCERERS.filter(key => characters.includes(key))
+    if (sorcerers.length && sorcerers.length !== SORCERERS.length) {
+        invalid("sorcererCharacters", "the sorcerer module needs both sorcererGood and sorcererEvil in play", { characters: sorcerers })
+    }
     const liars = LOYALTY_LIARS.filter(key => characters.includes(key))
     if (liars.length && getLadyOfTheLakeMode(rule) === "classic") {
         invalid("ladyOfTheLakeMode", "with the trickster or troublemaker in play the Lady of the Lake must use loyalty cards", { ladyOfTheLake: rule.ladyOfTheLake, characters: liars })
@@ -295,6 +302,11 @@ export type CharacterChanges = {
      * character added replaces a minion and each good one a loyal servant.
      */
     readonly remove?: readonly CharacterKey[]
+    /**
+     * The sorcerer module's optional rule: the evil sorcerer does not reveal himself, so the other evil players do
+     * not know him (he still knows them, and Merlin still sees him). Applies when `sorcererEvil` is in play.
+     */
+    readonly sorcererEvilHidden?: boolean
 }
 
 /** The visibility rules (by id) a Big Box character joins when `withCharacters` adds it. */
@@ -303,8 +315,11 @@ const JOINED_VISIBILITY: Partial<Record<CharacterKey, { readonly viewerOf: reado
     brute: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     revealer: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     trickster: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    sorcererEvil: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     // Merlin sees him as evil; evil players do not know him.
     untrustworthyServant: { viewerOf: [], visibleIn: ["merlinSeesEvil"] },
+    // The evil rogue keeps his eyes closed and his thumb down: nobody knows him and he knows nobody.
+    rogueEvil: { viewerOf: [], visibleIn: [] },
 }
 
 const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant", evil: "minion" }
@@ -313,8 +328,11 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * Returns a copy of a rule with characters swapped in, keeping the number of good and evil players. It also
  * updates the visibility rules for the added characters:
  *
- * - the lunatic, brute, revealer and trickster join `merlinSeesEvil` and `evilSeesEvil` like a minion;
- * - the cleric and the troublemaker, like a loyal servant, join none (what the cleric learns is in `StartInfo`);
+ * - the lunatic, brute, revealer, trickster and evil sorcerer join `merlinSeesEvil` and `evilSeesEvil` like a
+ *   minion; with `sorcererEvilHidden` the evil sorcerer stays out of what `evilSeesEvil` shows;
+ * - the cleric, troublemaker, good sorcerer and good rogue, like a loyal servant, join none (what the cleric learns
+ *   is in `StartInfo`);
+ * - the evil rogue joins none either: Merlin and the other evil players do not know him, nor he them;
  * - the untrustworthy servant joins `merlinSeesEvil`, and `untrustworthyServantSeesAssassin` shows him
  *   `rule.assassin` (so set `assassin` first if you change it).
  *
@@ -325,6 +343,9 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * withCharacters(createRule(7), { add: ["lunatic"], remove: ["oberon"] })
  * // The trickster and troublemaker need the Lady of the Lake (if any) to use loyalty cards.
  * withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] })
+ * // Modules: both sorcerers (optionally hiding the evil one from his team), one or both rogues.
+ * withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true })
+ * withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] })
  * ```
  *
  * @throws {AvalonError} `INVALID_RULE`: `details.reason` is `unknownCharacter`, `noReplaceableCharacter` (nothing
@@ -381,6 +402,12 @@ export const withCharacters = (rule: Rule, changes: CharacterChanges): Rule => {
         })
         if (character === "untrustworthyServant" && !visibility.some(visibilityRule => visibilityRule.id === "untrustworthyServantSeesAssassin")) {
             visibility.push({ id: "untrustworthyServantSeesAssassin", viewers: ["untrustworthyServant"], visible: [rule.assassin] })
+        }
+    }
+    if (changes.sorcererEvilHidden && characters.includes("sorcererEvil")) {
+        const evilSeesEvil = visibility.find(visibilityRule => visibilityRule.id === "evilSeesEvil")
+        if (evilSeesEvil) {
+            evilSeesEvil.visible = evilSeesEvil.visible.filter(key => key !== "sorcererEvil")
         }
     }
 

@@ -1,5 +1,6 @@
 import { Alignment, CHARACTERS, CharacterKey, isCharacterKey, UNIQUE_CHARACTERS } from './character';
 import { AvalonError } from './error';
+import { PLOT_CARDS_MIN_PLAYERS } from './plot';
 
 /**
  * How the Lancelots behave.
@@ -95,6 +96,11 @@ export type Rule = {
      * looking at it. That card does not count. `Quest.teamSize` in the game state includes the extra member.
      */
     readonly ambush?: boolean
+    /**
+     * Plot cards (five players or more): at the start of each quest the leader draws plot cards and gives them to
+     * other players (see `PlotCardKind`). Public cards; the engine adds the `plotDeal` and `plotWindow` stages.
+     */
+    readonly plotCards?: boolean
     readonly lancelot?: LancelotVariant
     /**
      * When true, the assassin may assassinate at any point before the game ends, not only after good wins
@@ -114,6 +120,7 @@ export type RuleOptions = {
     readonly excalibur?: boolean
     /** Eight players or more. */
     readonly ambush?: boolean
+    readonly plotCards?: boolean
     readonly allowEarlyAssassination?: boolean
 }
 
@@ -226,6 +233,7 @@ export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): 
         ladyOfTheLake: typeof ladyOfTheLake === "string" ? ladyOfTheLake : !!ladyOfTheLake,
         excalibur: !!options.excalibur,
         ...(options.ambush ? { ambush: true } : {}),
+        ...(options.plotCards ? { plotCards: true } : {}),
         ...(lancelot ? { lancelot } : {}),
         allowEarlyAssassination: !!options.allowEarlyAssassination,
         visibility: visibility.map(cloneVisibilityRule),
@@ -301,6 +309,9 @@ export const validateRule = (rule: Rule): void => {
     }
     if (rule.ambush && numberOfPlayers < AMBUSH_MIN_PLAYERS) {
         invalid("ambushPlayerCount", `the ambush needs at least ${AMBUSH_MIN_PLAYERS} players`, { numberOfPlayers })
+    }
+    if (rule.plotCards && numberOfPlayers < PLOT_CARDS_MIN_PLAYERS) {
+        invalid("plotCardsPlayerCount", `plot cards need at least ${PLOT_CARDS_MIN_PLAYERS} players`, { numberOfPlayers })
     }
     const liars = LOYALTY_LIARS.filter(key => characters.includes(key))
     if (liars.length && getLadyOfTheLakeMode(rule) === "classic") {

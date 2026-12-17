@@ -1,5 +1,6 @@
 import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
+import { PlotCardKind } from './plot';
 import { Rule } from './rule';
 
 /**
@@ -15,6 +16,10 @@ export const STATE_VERSION = 3
  * The phase the game is in, i.e. which action it is waiting for.
  *
  * - `teamBuilding`: the leader proposes a team (`proposeTeam`).
+ * - `plotDeal`: plot cards (`rule.plotCards`), at the start of a quest: the leader gives the plot cards they drew to
+ *   other players, one at a time (`givePlotCard`). See `PlotState.drawn`.
+ * - `plotWindow`: plot cards: one player is asked whether to use a plot card now (`usePlot` or `passPlot`), or must
+ *   resolve the immediate card just given out (`usePlot`). See `getPlotWindow`.
  * - `teamVote`: every player votes on the proposed team (`voteTeam`).
  * - `watch`: the team was approved and a rogue is in play; the leader gives the watch token to a team member
  *   (`giveWatchToken`). Skipped on the first two quests of a game of five or six.
@@ -25,14 +30,16 @@ export const STATE_VERSION = 3
  *   card aside, looking at it (`ambush`). It does not count.
  * - `ladyOfTheLake`: the Lady of the Lake holder examines a player (`useLadyOfTheLake`).
  * - `loyalty`: the player whose loyalty is being checked shows a loyalty card (`showLoyalty`); see
- *   `GameState.pendingLoyaltyCheck`.
+ *   `GameState.pendingLoyaltyCheck`. Its `source` says why: the Lady of the Lake or a plot card.
  * - `recruitment`: good won three quests and the untrustworthy servant is in play; the assassin guesses who he is
  *   (`recruit`) before the assassination.
  * - `assassination`: good won three quests; the assassin — or the recruited untrustworthy servant — names Merlin,
  *   or both good messengers when the messengers are in play (`assassinate`).
  * - `ended`: see `GameState.result`.
  */
-export type Stage = "teamBuilding" | "teamVote" | "watch" | "quest" | "excalibur" | "ambush" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
+export type Stage =
+    | "teamBuilding" | "plotDeal" | "plotWindow" | "teamVote" | "watch" | "quest" | "excalibur" | "ambush" | "ladyOfTheLake"
+    | "loyalty" | "recruitment" | "assassination" | "ended"
 
 /**
  * A proposed team and the vote on it.
@@ -48,8 +55,13 @@ export type Team = {
     readonly watchTokenHolder?: number
     /** One entry per seat: `true` approve, `false` reject, `null` not voted yet. Secret until the vote resolves. */
     readonly votes: readonly (boolean | null)[]
-    /** Set once every player has voted. */
+    /** Set once every player has voted; `false` too when the team was approved but then rejected (`rejectedBy`). */
     readonly approved?: boolean
+    /**
+     * The player who rejected the approved team with The King Returns (plot cards). `approved` is then `false` and
+     * the team counts as a rejected proposal. Public.
+     */
+    readonly rejectedBy?: number
 }
 
 /**
@@ -140,8 +152,9 @@ export type LancelotDeck = {
  * What makes a player show a loyalty card.
  *
  * - `ladyOfTheLake`: the Lady of the Lake in `loyalty` mode.
+ * - `areYouTheOne`, `showYourStrength`, `showYourTrueNature`: the immediate plot cards.
  */
-export type LoyaltyCheckSource = "ladyOfTheLake"
+export type LoyaltyCheckSource = "ladyOfTheLake" | "areYouTheOne" | "showYourStrength" | "showYourTrueNature"
 
 /**
  * A finished loyalty check: `target` showed `viewer` a loyalty card. Only the two of them know `shown`.
@@ -172,6 +185,88 @@ export type StartInfo = {
     /** The seat it is about. */
     readonly seat: number
     readonly alignment: Alignment
+}
+
+/**
+ * The plot window being asked (`plotWindow` stage): one player at a time is asked about one card.
+ */
+export type PlotWindow = {
+    /**
+     * The card that may be used: a held card at its moment, or the immediate card that was just given out (its
+     * receiver resolves it, or the leader for `showYourStrength`).
+     */
+    readonly card: PlotCardKind
+    /** The seat being asked now. */
+    readonly player: number
+    /**
+     * The holders still to be asked, in order (from the leader clockwise). One that can no longer use the card when
+     * their turn comes is skipped.
+     */
+    readonly next: readonly number[]
+    /** The player must use the card: `passPlot` is refused (`showYourStrength`, `showYourTrueNature`). */
+    readonly required: boolean
+}
+
+/**
+ * Something that happened with plot cards. `quest` is the quest's index and `team` the index in `quests[quest].teams`
+ * of the team it belongs to: for draws, gives and uses before the leader proposes, the team about to be proposed.
+ *
+ * - `draw`: the leader (`player`) drew `cards` at the start of the quest.
+ * - `give`: the leader (`player`) gave `card` to `target`.
+ * - `use`: `player` used `card`; see `PlotUse`.
+ */
+export type PlotEvent =
+    | { readonly type: "draw"; readonly quest: number; readonly team: number; readonly player: number; readonly cards: readonly PlotCardKind[] }
+    | { readonly type: "give"; readonly quest: number; readonly team: number; readonly player: number; readonly card: PlotCardKind; readonly target: number }
+    | PlotUse
+
+/**
+ * A plot card used by `player`:
+ *
+ * - `leadToVictory`: `player` became the leader.
+ * - `kingReturns`: `player` rejected the approved team (`Team.rejectedBy`).
+ * - `weFoundYou`: `target` plays face up; `revealed` is their card once played (public).
+ * - `ambush`: `player` looked at `target`'s card: `seen` (secret; after any Excalibur switch).
+ * - `restoreYourHonor`: `player` took `targetCard` from `target`.
+ * - `areYouTheOne`: `player` examined their neighbour `target`.
+ * - `showYourStrength`: the leader `player` showed a loyalty card to `target`.
+ * - `showYourTrueNature`: `player` showed a loyalty card to `target`.
+ *
+ * The loyalty card shown for the last three is in `GameState.loyaltyChecks`, with `source` set to the card.
+ */
+export type PlotUse = {
+    readonly type: "use"
+    readonly quest: number
+    readonly team: number
+    readonly player: number
+    readonly card: PlotCardKind
+    readonly target?: number
+    readonly targetCard?: PlotCardKind
+    readonly seen?: QuestCardKind
+    readonly revealed?: QuestCardKind
+}
+
+/**
+ * The plot cards (`rule.plotCards`). Public except the deck's order and what an ambush saw.
+ */
+export type PlotState = {
+    /** The cards not drawn yet, next first (the order is secret). */
+    readonly deck: readonly PlotCardKind[]
+    /**
+     * The cards each seat holds, by seat, in the order received: held cards until used, `charge` for the rest of the
+     * game. Public.
+     */
+    readonly hands: readonly (readonly PlotCardKind[])[]
+    /** The cards the leader drew for this quest and has not given out yet (during `plotDeal`). */
+    readonly drawn: readonly PlotCardKind[]
+    /** Used cards, in order (immediate cards once resolved). */
+    readonly discards: readonly PlotCardKind[]
+    /** The window being asked, during `plotWindow`. */
+    readonly window?: PlotWindow
+    /** Set when Lead to Victory was used; no other may be used until the next vote. */
+    readonly leadToVictoryUsed?: boolean
+    /** Every draw, give and use, in order. */
+    readonly events: readonly PlotEvent[]
 }
 
 /**
@@ -258,6 +353,8 @@ export type GameState = {
         readonly assassin: number
         readonly targets: readonly [number, number]
     }
+    /** The plot cards, when `rule.plotCards` is on. */
+    readonly plot?: PlotState
     readonly result?: GameResult
 }
 
@@ -284,6 +381,15 @@ export type GameAction =
     | { readonly type: "useLadyOfTheLake"; readonly player: number; readonly target: number }
     /** The target of the pending loyalty check shows a loyalty card; `getShowableLoyalty` lists the ones allowed. */
     | { readonly type: "showLoyalty"; readonly player: number; readonly shown: Alignment }
+    /** The leader gives one of the plot cards they drew to another player (`plotDeal`). */
+    | { readonly type: "givePlotCard"; readonly player: number; readonly card: PlotCardKind; readonly target: number }
+    /**
+     * Uses the plot card the window asks about (`plotWindow`). `target` is required except for `leadToVictory` and
+     * `kingReturns`; `targetCard` is the card `restoreYourHonor` takes from `target`. See `getPlotTargets`.
+     */
+    | { readonly type: "usePlot"; readonly player: number; readonly card: PlotCardKind; readonly target?: number; readonly targetCard?: PlotCardKind }
+    /** Declines to use a plot card now (`plotWindow`); not allowed when the window is `required`. */
+    | { readonly type: "passPlot"; readonly player: number }
     /** The assassin guesses who the untrustworthy servant is. */
     | { readonly type: "recruit"; readonly player: number; readonly target: number }
     /**
@@ -310,6 +416,11 @@ export type CreateGameOptions = {
     readonly characters?: readonly CharacterKey[]
     /** The first leader's seat. Random when omitted. */
     readonly firstLeader?: number
-    /** Random source for dealing, the first leader and the Lancelot deck. Defaults to Web Crypto. */
+    /**
+     * The plot deck, top first (`rule.plotCards`); must be a permutation of `getPlotDeck(numberOfPlayers)`. Shuffled
+     * when omitted.
+     */
+    readonly plotDeck?: readonly PlotCardKind[]
+    /** Random source for dealing, the first leader and the Lancelot and plot decks. Defaults to Web Crypto. */
     readonly random?: () => number
 }

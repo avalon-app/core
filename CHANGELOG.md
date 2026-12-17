@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/avalon-app/core/compare/v2.4.0...v2.5.0) (2026-12-17)
+
+
+### Features
+
+* add the messenger module and the ambush ([#27](https://github.com/avalon-app/core/issues/27)) ([9e95070](https://github.com/avalon-app/core/commit/9e95070e8bd78ad3939c19e5bb5362f4910e6f38))
+
 ## [2.4.0](https://github.com/avalon-app/core/compare/v2.3.0...v2.4.0) (2026-12-17)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/avalon-app/core/compare/v2.3.0...v2.4.0) (2026-12-17)
+
+
+### Features
+
+* add the sorcerer and rogue modules ([#25](https://github.com/avalon-app/core/issues/25)) ([93c41e4](https://github.com/avalon-app/core/commit/93c41e46ff16a8c3bae06aec18e43a26b6ac3bcc))
+
 ## [2.3.0](https://github.com/avalon-app/core/compare/v2.2.0...v2.3.0) (2026-12-17)
 
 

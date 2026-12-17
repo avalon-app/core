@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色、术士和盗贼，以及刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
+一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色、术士、盗贼和信使模块、设伏，以及刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
 
 - **包名**：`@avalon-app/core`
 - **许可证**：MIT
@@ -22,9 +22,9 @@ pnpm add @avalon-app/core
 - **纯函数、不可变的 reducer**：`applyAction(state, action)` 返回新状态；非法操作抛出 `AvalonError`，不改动任何状态。
 - **自包含、可 JSON 序列化的状态**：对局自带一份规则副本，可直接存储、网络传输与恢复。
 - **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、被查验阵营的人、刺客），只能出其角色允许的任务牌（`getPlayableCards`），也只能出能出的忠诚卡（`getShowableLoyalty`）。
-- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女和王者之剑的私密结果。
-- **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、三种兰斯洛特变体、提前刺杀。
-- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎）；以及术士、盗贼两个模块（魔法牌；盗贼牌、监视标记和盗贼单独获胜）。用 `withCharacters` 放进预设。信使模块和剧情牌在后续版本加入。
+- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女、王者之剑和设伏的私密结果。
+- **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、设伏（大盒版的 trapper 模块）、三种兰斯洛特变体、提前刺杀。
+- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎）；以及术士、盗贼、信使三个模块（魔法牌；盗贼牌、监视标记和盗贼单独获胜；信件牌、第 5 个任务的信使援助和刺杀信使）。用 `withCharacters` 放进预设。剧情牌在后续版本加入。
 - **可注入随机源**：默认不可预测（Web Crypto），测试与回放可使用带种子的随机源。
 
 ## 快速开始
@@ -83,20 +83,21 @@ function onPlayerMove(seat: number, move: GameAction) {
 | `watch` | `giveWatchToken` | 队长，组队通过后、有盗贼在场时（5～6 人局前两个任务不用） |
 | `quest` | `playQuestCard`（以及提前的 `useExcalibur`） | 每位队员各一次（持剑人此时即可做决定） |
 | `excalibur` | `useExcalibur` | 王者之剑持有者，仅当最后一张牌打出时他还没做决定 |
+| `ambush` | `ambush` | 队长，开了 `rule.ambush` 时，牌出齐、王者之剑用过之后 |
 | `ladyOfTheLake` | `useLadyOfTheLake` | 湖中仙女持有者 |
 | `loyalty` | `showLoyalty` | 被查验阵营的人（忠诚卡模式下湖中仙女查的人） |
 | `recruitment` | `recruit` | 刺客（仅当不可信的仆人在场） |
-| `assassination` | `assassinate` | 刺客，或被招揽后的不可信的仆人 |
+| `assassination` | `assassinate` | 刺客，或被招揽后的不可信的仆人：刺梅林，或刺两个蓝方信使 |
 | `ended` | — | 见 `state.result` |
 
 ```
-teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─► (excalibur) ─► 任务结算
-      ▲                   │                                                │
+teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─► (excalibur) ─► (ambush) ─► 任务结算
+      ▲                   │                                                            │
       └── 下一任队长 ◄─────┴─ 否决（达到组队次数上限 ─► ended，坏人胜）
-                                                                           │
-      盗贼在本阵营第 3 个胜利的任务里出了第 2 张盗贼牌 ──────────────────► ended，盗贼单独获胜
-      失败 3 个任务 ─────────────────────────────────────────────────────► ended，坏人胜
-      成功 3 个任务 ─►（recruitment）─► assassination ─► ended（刺中梅林：坏人胜 · 刺空：好人胜）
+                                                                                       │
+      盗贼在本阵营第 3 个胜利的任务里出了第 2 张盗贼牌 ──────────────────────────────► ended，盗贼单独获胜
+      失败 3 个任务 ─────────────────────────────────────────────────────────────────► ended，坏人胜
+      成功 3 个任务 ─►（recruitment）─► assassination ─► ended（刺中梅林或两个信使：坏人胜 · 刺空：好人胜）
       其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake（─► loyalty））─► 下一个任务、下一任队长 ─► teamBuilding
 ```
 
@@ -113,10 +114,11 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `giveWatchToken` | `target` | 队长把监视标记交给通过的队伍里的一名队员（队长在队里时也可以给自己）。见[术士和盗贼](#术士和盗贼)。 |
 | `playQuestCard` | `card` | 该座位能出的一张牌（见[任务牌](#任务牌)）。2.x 的写法 `success: true / false` 照样可用，等同于 `"success"` / `"fail"`。 |
 | `useExcalibur` | `target`（座位或 `null`） | 持剑人翻转另一名队员的牌，传 `null` 表示放弃。可以在 `quest` 阶段、队员出牌的同时提前决定：决定会保密，并在最后一张牌打出时生效，跳过 `excalibur` 阶段。 |
+| `ambush` | `target` | 队长把一名队员（可以是自己）的牌抽出来自己看，这张不计入结果。见[信使和设伏](#信使和设伏)。 |
 | `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者——忠诚卡模式下在他出完忠诚卡（`showLoyalty`）之后。 |
 | `showLoyalty` | `shown`（`"good"` / `"evil"`） | 被查验的人出一张忠诚卡，必须是 `getShowableLoyalty` 里的一张（见[查验阵营](#查验阵营)）。 |
 | `recruit` | `target` | 刺客猜谁是不可信的仆人。猜对了，他变成坏人，并代替刺客去刺杀。 |
-| `assassinate` | `target` | 刺中梅林则坏人胜，刺空则好人胜。 |
+| `assassinate` | `target` 或 `targets` | `target`：刺中梅林则坏人胜，刺空则好人胜。有信使时刺客可以改传 `targets: [座位, 座位]`：两个蓝方信使都猜对（顺序不限）坏人胜，否则好人胜。 |
 
 ## 查询函数
 
@@ -125,7 +127,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `getPendingActions(state)` | 当前等待的操作及可执行的座位。 |
 | `getPlayerView(state, seat?)` | 某个座位（或观众）有权知道的信息。 |
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | 正在进行的任务（无则为 `undefined` / `-1`）。 |
-| `getCurrentTeam(state)` | 正在投票、等监视标记或正在执行任务的队伍。 |
+| `getCurrentTeam(state)` | 正在投票、等监视标记或正在执行任务的队伍（包括王者之剑和设伏的时候）。 |
 | `getScore(state)` | `{ succeeded, failed }`。 |
 | `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换；被招揽的不可信的仆人算坏人）。 |
 | `areLancelotsSwitched(state)` | 两位兰斯洛特当前是否处于转换状态。 |
@@ -133,6 +135,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `getShowableLoyalty(state, seat)` | 该座位此刻能出的忠诚卡；没有被查验时为空。引擎校验 `showLoyalty` 用的是同一份结果。 |
 | `getWinners(state)` | 游戏结束后赢了的座位；盗贼单独获胜时只有他一个。记战绩请直接用它，不要自己比阵营。 |
 | `getRogueTokens(stateOrView)` | `{ rogueSuccess, rogueFail }`：亮出过两种盗贼牌的任务各有几个。也可以传 `PlayerView`。 |
+| `getMessageTokens(stateOrView)` | `{ goodMessage, evilMessage }`：任务结果里两种信件牌各有几张。也可以传 `PlayerView`。 |
 | `getLadyOfTheLakeMode(rule)` | `"classic"`、`"loyalty"`，没有湖中仙女时为 `undefined`；`true` 按 `"classic"` 算。 |
 | `getLegacyQuestCards(result)` | 把任务结果的牌按 2.x 的布尔值读出来（见[从 2.1 升级](#从-21-升级)）。 |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。不可信的仆人被招揽后，`getAssassinSeat` 返回他的座位。 |
@@ -146,6 +149,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `lancelot` | — | `"rule1"`、`"rule2"` 或 `"rule3"`（见下文），使用兰斯洛特预设（7–12 人）。 |
 | `ladyOfTheLake` | `false` | 湖中仙女，在第 2、3、4 个任务后使用，初始由首任队长右手边的玩家持有。`true` 或 `"classic"`：持有者直接得知目标的阵营。`"loyalty"`：改由目标出一张忠诚卡（见[查验阵营](#查验阵营)）；有诡术师或捣蛋鬼时必须用这个。 |
 | `excalibur` | `false` | 王者之剑。 |
+| `ambush` | `false` | 设伏（8 人以上）：每队多派一人，队长抽走一张牌（见[信使和设伏](#信使和设伏)）。 |
 | `allowEarlyAssassination` | `false` | 刺客可在任意时刻刺杀，而不仅限于好人完成 3 个任务之后。 |
 
 `getSupportedPlayerCounts({ lancelot? })` 列出所有预设人数。要自定义规则，展开后修改再传给 `createGame`，它会做校验（也可单独调用 `validateRule`）：
@@ -158,7 +162,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | --- | --- |
 | `characters` | 本局使用的角色（公开信息），由 `createGame` 发给各座位。 |
 | `assassin` | 执行刺杀的坏人角色（10 人兰斯洛特预设中是莫甘娜）。 |
-| `quests` | 5 个 `{ teamSize, failsRequired }`。 |
+| `quests` | 5 个 `{ teamSize, failsRequired }`。开了 `ambush` 时，对局里的任务（`state.quests[i].teamSize`）比这里多一人。 |
+| `ambush` | 可选；`true` 开启设伏。不到 8 人时 `validateRule` 拒绝（`details.reason` 为 `"ambushPlayerCount"`）。 |
 | `teamProposalLimit` | `{ scope: "quest", max: 5 }` 为经典规则：同一任务中第 5 次组队被否决则坏人胜。`scope: "game"` 按整局累计组队次数。 |
 | `visibility` | 开局时各角色能看到谁（见下文）。 |
 
@@ -183,6 +188,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `troublemaker` 捣蛋鬼 | 好人 | 被查验阵营时必须出坏人的忠诚卡；当第一任队长时，牧师看到的也是坏人。 |
 | `sorcererGood`、`sorcererEvil` 蓝方 / 红方术士 | 好人、坏人 | 能出魔法牌；红方术士不能出失败（术士模块，见下文）。 |
 | `rogueGood`、`rogueEvil` 蓝方 / 红方盗贼 | 好人、坏人 | 能出自己的盗贼牌，可能单独获胜（盗贼模块，见下文）。红方盗贼谁也不认识，也没人认识他。 |
+| `messengerSenior`、`messengerJunior` 资深 / 见习信使 | 好人 | 能出蓝方信件，每人整局 2 封（信使模块，见下文）。刺客可以不刺梅林，改刺他们两个。 |
+| `messengerEvil` 红方信使 | 坏人 | 能出红方信件（信使模块）。和爪牙一样，梅林和红方队友都看得到他。 |
 
 规则书建议前五个角色 7 人以上使用，诡术师、捣蛋鬼用在有查验阵营的局里；引擎都不强制。用 `withCharacters` 把它们放进预设，好人、坏人人数不变，可见性规则也会一并补上：
 
@@ -192,6 +199,7 @@ withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
 withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // 也可以只放一个盗贼
+withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "messengerEvil"], messengerSeniorSeesJunior: true });
 ```
 
 不传 `remove` 时，坏人角色顶掉爪牙，好人角色顶掉忠臣。不可信的仆人看到的是 `rule.assassin`，如果要换刺客，请在加他之前改好 `assassin`。有诡术师或捣蛋鬼时，湖中仙女（如果开了）必须用忠诚卡：`validateRule`（以及 `withCharacters`、`createGame`）会拒绝 `ladyOfTheLake: true` 或 `"classic"`，`details.reason` 为 `"ladyOfTheLakeMode"`。
@@ -222,6 +230,20 @@ withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });             
 
 `getWinners(state)` 已经把这些都算进去了。术士、盗贼可以同局，也可以和其他角色一起放。
 
+### 信使和设伏
+
+**信使**（`messengerSenior`、`messengerJunior`、`messengerEvil`，三个一起放；只放一两个时 `validateRule` 拒绝，`details.reason` 为 `"messengerCharacters"`；规则书建议 7 人以上，引擎不强制）：
+
+- 蓝方信使能出 `goodMessage`（算成功）代替 `success`，直到自己有 2 封信件计入为止；`PlayerView.goodMessagesLeft` 告诉他自己还剩几封。红方信使除了 `success`、`fail`，还能出 `evilMessage`（算失败），不限次数。
+- **信件标记**：任务亮出的牌里每封信件记一个标记，`getMessageTokens` 计数。
+- **援助**：第 5 个任务翻牌后，整局（含这个任务）蓝方信件 ≥3 封，蓝方撤掉一张失败；红方信件 ≥2 封，红方加一张失败；两边都达成就抵消。援助改的是失败张数，在魔法反转之前算。规则书写的是这一方「可以」援助，所以援助会让结果变得对这一方不利时（魔法牌单数张时）引擎不用；没有失败牌可撤时蓝方也不用。用了援助时 `result.messengerAid` 是援助的一方，`failCount` 已经算上它。
+- **刺杀**：蓝方赢了以后，刺客可以不刺梅林，改刺两个蓝方信使（`assassinate` 传 `targets`）。两个都对坏人胜（`"messengersAssassinated"`），否则好人胜（`"messengersMissed"`）。记录在 `state.messengerAssassination` `{ assassin, targets }`。被招揽的不可信的仆人也能这样选。
+- **可选规则**：`withCharacters(rule, { add: [...], messengerSeniorSeesJunior: true })` 让资深信使认识见习信使（可见性规则 `messengerSeniorSeesJunior`），反过来不认识。
+
+被王者之剑换掉、被设伏抽走的信件不记标记，也不占信使的 2 封名额。
+
+**设伏**（`rule.ambush`，规则书的 trapper 模块，8 人以上）：每队比 `rule.quests` 多派一人。牌出齐、王者之剑用过之后进入 `ambush` 阶段，队长抽走一名队员（可以是自己）的牌（`ambush` 传 `target`）。这张牌完全不算：不进 `result.cards`，抽走的魔法牌不反转，信件、盗贼牌不记标记。抽的是谁的牌所有人都知道（`result.ambush.target`）；牌面只有这个任务的队长看得到（`result.ambush.card`，王者之剑换过的话是换过的那张）。
+
 ### 任务牌
 
 任务牌按种类记录（`QuestCardKind`），每种怎么算见 `QUEST_CARDS`：
@@ -232,9 +254,9 @@ withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });             
 | `fail` | 失败 | 坏人（莽夫只限第 1–3 个任务） |
 | `rogueSuccess`、`rogueFail` | 成功、失败 | 蓝方盗贼、红方盗贼，拿着监视标记时不能出 |
 | `magic` | 不算成败，单数张反转结果 | 两个术士 |
-| `goodMessage`、`evilMessage` | 成功、失败 | 留给信使模块 |
+| `goodMessage`、`evilMessage` | 成功、失败 | 蓝方信使（每人整局 2 封）、红方信使 |
 
-算作失败的牌达到 `failsRequired` 张时任务失败，然后魔法牌是单数张时再反转结果。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序排列，不会暴露谁出了哪张。
+任务按这个顺序结算：王者之剑换牌；设伏抽走一张；数算作失败的牌，对照 `failsRequired`，第 5 个任务的信使援助在这里撤掉或加上一张失败；最后魔法牌是单数张时反转结果。`QuestResult.cards` 按 `QUEST_CARDS` 的顺序列出计入的牌，不会暴露谁出了哪张。`getLegacyQuestCards` 把信件按它算作的成功或失败读出来。
 
 王者之剑让目标把牌换成一张算法相反的普通牌：算成功的牌（包括 `rogueSuccess`）换成 `fail`，算失败的换成 `success`，`magic` 换成 `success`（等于取消它的反转）。这样换掉的盗贼牌不记盗贼标记。`excalibur.originalCard` 仍是原来出的那张。
 
@@ -242,11 +264,12 @@ withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });             
 
 | `id` | 查看者 | 能看到 |
 | --- | --- | --- |
-| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、诡术师、红方术士、不可信的仆人（看不到红方盗贼） |
+| `merlinSeesEvil` | 梅林 | 莫甘娜、刺客、奥伯伦、爪牙、坏兰斯洛特（看不到莫德雷德）；经 `withCharacters` 加入的疯子、莽夫、揭示者、诡术师、红方术士、红方信使、不可信的仆人（看不到红方盗贼） |
 | `percivalSeesMerlinAndMorgana` | 派西维尔 | 梅林与莫甘娜，但分不清谁是谁 |
-| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者、诡术师、红方术士） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦、不可信的仆人、红方盗贼，也看不到不亮明身份的红方术士（`sorcererEvilHidden`） |
+| `evilSeesEvil` | 莫甘娜、刺客、莫德雷德、爪牙（以及疯子、莽夫、揭示者、诡术师、红方术士、红方信使） | 彼此以及坏兰斯洛特（并知道他是兰斯洛特）；看不到奥伯伦、不可信的仆人、红方盗贼，也看不到不亮明身份的红方术士（`sorcererEvilHidden`） |
 | `lancelotsSeeEachOther` | 两位兰斯洛特（仅 `rule3`） | 彼此 |
 | `untrustworthyServantSeesAssassin` | 不可信的仆人（由 `withCharacters` 加入） | `rule.assassin` 那个角色 |
+| `messengerSeniorSeesJunior` | 资深信使（`withCharacters` 传 `messengerSeniorSeesJunior`） | 见习信使，并知道他是见习信使 |
 
 可以用 `id` 来做提示文案的本地化。
 
@@ -265,6 +288,8 @@ withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });             
 - 揭示者（`revealer`）和刺客的招揽结果（`recruitment`）是公开的。
 - 监视标记在谁手里（`teams[i].watchTokenHolder`）是公开的；任务结果里的盗贼牌也是（`getRogueTokens(view)`）。
 - 盗贼单独获胜、部分胜利时，`result` 带上 `soloWinner`、`partialWinner`。
+- 任务结果里的信件（`getMessageTokens(view)`）、任务的 `result.messengerAid` 和 `messengerAssassination` 是公开的；谁出了蓝方信件不公开，蓝方信使各自有 `goodMessagesLeft`。
+- 设伏抽的是谁的牌（`result.ambush.target`）是公开的；牌面（`result.ambush.card`）只给这个任务的队长。
 
 不传 `seat` 即为观众视图。
 
@@ -306,11 +331,30 @@ withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });             
 | `EXCALIBUR_HOLDER_REQUIRED` | 启用了王者之剑，但提名时没有指定持剑人。 |
 | `INVALID_EXCALIBUR_HOLDER` | 持剑人不是队员，或是队长本人。 |
 | `INVALID_EXCALIBUR_TARGET` | 目标不是另一名队员。 |
+| `INVALID_AMBUSH_TARGET` | 设伏的目标不是这支队伍的队员。 |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | 目标不是合法座位，或是持有者本人 / 曾经的持有者。 |
 | `INVALID_LOYALTY_CARD` | `shown` 不是 `"good"` 或 `"evil"`。 |
 | `LOYALTY_CARD_NOT_SHOWABLE` | 该座位不能出这张忠诚卡（`details.showable`）。 |
 | `INVALID_RECRUITMENT_TARGET` | 目标不是合法座位，或是刺客本人。 |
-| `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人。 |
+| `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人；或者 `targets` 不是刺客以外的两个不同座位、和 `target` 一起给了、局里没有信使（见 `details.reason`）。 |
+
+## 从 2.4 升级
+
+2.4（以及更早）保存的对局和规则照样能用：`STATE_VERSION` 仍是 3，新字段都是可选的。新增的东西如下，穷举的代码可能要补分支：
+
+| 位置 | 2.5 |
+| --- | --- |
+| `CharacterKey` | `messengerSenior`、`messengerJunior`、`messengerEvil` |
+| `Rule`、`RuleOptions` | `ambush?` |
+| `Stage`、`GameAction` | 阶段 `ambush`、操作 `ambush`；`assassinate` 加 `targets?`（`target` 变成可选） |
+| `QuestResult`、`QuestView` | `ambush?`、`messengerAid?` |
+| `GameState`、`PlayerView` | `messengerAssassination?`；`GameState.goodMessages?`（秘密）、`PlayerView.goodMessagesLeft?` |
+| `WinReason` | `messengersAssassinated`、`messengersMissed` |
+| `CharacterChanges` | `messengerSeniorSeesJunior?` |
+| 查询函数 | `getMessageTokens` |
+| 错误 | `INVALID_AMBUSH_TARGET`；`INVALID_RULE` 的原因 `messengerCharacters`、`ambushPlayerCount` |
+
+用了信使援助时 `QuestResult.failCount` 已经算上它；`cards` 从不包含设伏抽走的那张。
 
 ## 从 2.3 升级
 

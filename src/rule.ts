@@ -32,6 +32,12 @@ const LOYALTY_LIARS: readonly CharacterKey[] = ["trickster", "troublemaker"]
 /** The sorcerer module plays with both sorcerers. */
 const SORCERERS: readonly CharacterKey[] = ["sorcererGood", "sorcererEvil"]
 
+/** The messenger module plays with all three messengers (recommended from seven players, not enforced). */
+const MESSENGERS: readonly CharacterKey[] = ["messengerSenior", "messengerJunior", "messengerEvil"]
+
+/** The ambush (the rulebook's trapper module) is for eight players or more. */
+const AMBUSH_MIN_PLAYERS = 8
+
 /**
  * The configuration of one quest.
  */
@@ -83,6 +89,12 @@ export type Rule = {
     /** Off with `false`; `true` is the same as `"classic"` (see `getLadyOfTheLakeMode`). */
     readonly ladyOfTheLake: boolean | LadyOfTheLakeMode
     readonly excalibur: boolean
+    /**
+     * The ambush (the Big Box trapper module; eight players or more): every team takes one more member than
+     * `quests[].teamSize` says, and once the cards are in and Excalibur has been used the leader sets one card aside,
+     * looking at it. That card does not count. `Quest.teamSize` in the game state includes the extra member.
+     */
+    readonly ambush?: boolean
     readonly lancelot?: LancelotVariant
     /**
      * When true, the assassin may assassinate at any point before the game ends, not only after good wins
@@ -100,6 +112,8 @@ export type RuleOptions = {
     /** `true` keeps `ladyOfTheLake: true` in the rule, which plays as `"classic"`. */
     readonly ladyOfTheLake?: boolean | LadyOfTheLakeMode
     readonly excalibur?: boolean
+    /** Eight players or more. */
+    readonly ambush?: boolean
     readonly allowEarlyAssassination?: boolean
 }
 
@@ -184,8 +198,8 @@ export const getSupportedPlayerCounts = (options: { readonly lancelot?: boolean 
  * Builds the standard rule for a player count, with optional modules. The result is a fresh object;
  * customise it with spreads, e.g. `{ ...createRule(7), teamProposalLimit: { scope: "game", max: 15 } }`.
  *
- * @throws {AvalonError} `INVALID_RULE` for an unknown Lancelot variant or Lady of the Lake mode,
- * `UNSUPPORTED_PLAYER_COUNT` when no preset exists.
+ * @throws {AvalonError} `INVALID_RULE` for an unknown Lancelot variant or Lady of the Lake mode, or the ambush with
+ * fewer than eight players; `UNSUPPORTED_PLAYER_COUNT` when no preset exists.
  */
 export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): Rule => {
     const { lancelot, ladyOfTheLake } = options
@@ -199,6 +213,9 @@ export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): 
     if (!preset) {
         throw new AvalonError("UNSUPPORTED_PLAYER_COUNT", `No preset for ${numberOfPlayers} players${lancelot ? " with Lancelot" : ""}`, { numberOfPlayers, lancelot })
     }
+    if (options.ambush && numberOfPlayers < AMBUSH_MIN_PLAYERS) {
+        throw new AvalonError("INVALID_RULE", `Invalid rule: the ambush needs at least ${AMBUSH_MIN_PLAYERS} players`, { reason: "ambushPlayerCount", numberOfPlayers })
+    }
     const visibility = lancelot === "rule3" ? [...DEFAULT_VISIBILITY, LANCELOTS_SEE_EACH_OTHER] : DEFAULT_VISIBILITY
     return {
         numberOfPlayers,
@@ -208,6 +225,7 @@ export const createRule = (numberOfPlayers: number, options: RuleOptions = {}): 
         teamProposalLimit: { scope: "quest", max: 5 },
         ladyOfTheLake: typeof ladyOfTheLake === "string" ? ladyOfTheLake : !!ladyOfTheLake,
         excalibur: !!options.excalibur,
+        ...(options.ambush ? { ambush: true } : {}),
         ...(lancelot ? { lancelot } : {}),
         allowEarlyAssassination: !!options.allowEarlyAssassination,
         visibility: visibility.map(cloneVisibilityRule),
@@ -252,6 +270,9 @@ export const validateRule = (rule: Rule): void => {
         if (!Number.isInteger(quest.failsRequired) || quest.failsRequired < 1 || quest.failsRequired > quest.teamSize) {
             invalid("failsRequired", "quest failsRequired must be an integer in [1, teamSize]", { index, failsRequired: quest.failsRequired })
         }
+        if (rule.ambush && quest.teamSize + 1 > numberOfPlayers) {
+            invalid("teamSize", "with the ambush every team takes one more member, which must still fit", { index, teamSize: quest.teamSize })
+        }
         if (rule.excalibur && quest.teamSize < 2) {
             invalid("excaliburTeamSize", "Excalibur needs every team to have at least 2 members", { index, teamSize: quest.teamSize })
         }
@@ -273,6 +294,13 @@ export const validateRule = (rule: Rule): void => {
     const sorcerers = SORCERERS.filter(key => characters.includes(key))
     if (sorcerers.length && sorcerers.length !== SORCERERS.length) {
         invalid("sorcererCharacters", "the sorcerer module needs both sorcererGood and sorcererEvil in play", { characters: sorcerers })
+    }
+    const messengers = MESSENGERS.filter(key => characters.includes(key))
+    if (messengers.length && messengers.length !== MESSENGERS.length) {
+        invalid("messengerCharacters", "the messenger module needs messengerSenior, messengerJunior and messengerEvil in play", { characters: messengers })
+    }
+    if (rule.ambush && numberOfPlayers < AMBUSH_MIN_PLAYERS) {
+        invalid("ambushPlayerCount", `the ambush needs at least ${AMBUSH_MIN_PLAYERS} players`, { numberOfPlayers })
     }
     const liars = LOYALTY_LIARS.filter(key => characters.includes(key))
     if (liars.length && getLadyOfTheLakeMode(rule) === "classic") {
@@ -307,6 +335,11 @@ export type CharacterChanges = {
      * not know him (he still knows them, and Merlin still sees him). Applies when `sorcererEvil` is in play.
      */
     readonly sorcererEvilHidden?: boolean
+    /**
+     * The messenger module's optional rule: the senior messenger knows who the junior messenger is (not the other way
+     * round). Adds the visibility rule `messengerSeniorSeesJunior` when both are in play.
+     */
+    readonly messengerSeniorSeesJunior?: boolean
 }
 
 /** The visibility rules (by id) a Big Box character joins when `withCharacters` adds it. */
@@ -316,6 +349,7 @@ const JOINED_VISIBILITY: Partial<Record<CharacterKey, { readonly viewerOf: reado
     revealer: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     trickster: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     sorcererEvil: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
+    messengerEvil: { viewerOf: ["evilSeesEvil"], visibleIn: ["merlinSeesEvil", "evilSeesEvil"] },
     // Merlin sees him as evil; evil players do not know him.
     untrustworthyServant: { viewerOf: [], visibleIn: ["merlinSeesEvil"] },
     // The evil rogue keeps his eyes closed and his thumb down: nobody knows him and he knows nobody.
@@ -328,10 +362,11 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * Returns a copy of a rule with characters swapped in, keeping the number of good and evil players. It also
  * updates the visibility rules for the added characters:
  *
- * - the lunatic, brute, revealer, trickster and evil sorcerer join `merlinSeesEvil` and `evilSeesEvil` like a
- *   minion; with `sorcererEvilHidden` the evil sorcerer stays out of what `evilSeesEvil` shows;
- * - the cleric, troublemaker, good sorcerer and good rogue, like a loyal servant, join none (what the cleric learns
- *   is in `StartInfo`);
+ * - the lunatic, brute, revealer, trickster, evil sorcerer and evil messenger join `merlinSeesEvil` and
+ *   `evilSeesEvil` like a minion; with `sorcererEvilHidden` the evil sorcerer stays out of what `evilSeesEvil` shows;
+ * - the cleric, troublemaker, good sorcerer, good rogue and good messengers, like a loyal servant, join none (what
+ *   the cleric learns is in `StartInfo`); with `messengerSeniorSeesJunior`, a rule of that id shows the senior
+ *   messenger the junior one, as such;
  * - the evil rogue joins none either: Merlin and the other evil players do not know him, nor he them;
  * - the untrustworthy servant joins `merlinSeesEvil`, and `untrustworthyServantSeesAssassin` shows him
  *   `rule.assassin` (so set `assassin` first if you change it).
@@ -346,6 +381,8 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * // Modules: both sorcerers (optionally hiding the evil one from his team), one or both rogues.
  * withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true })
  * withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] })
+ * // All three messengers; optionally the senior one knows the junior one.
+ * withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "messengerEvil"], messengerSeniorSeesJunior: true })
  * ```
  *
  * @throws {AvalonError} `INVALID_RULE`: `details.reason` is `unknownCharacter`, `noReplaceableCharacter` (nothing
@@ -403,6 +440,10 @@ export const withCharacters = (rule: Rule, changes: CharacterChanges): Rule => {
         if (character === "untrustworthyServant" && !visibility.some(visibilityRule => visibilityRule.id === "untrustworthyServantSeesAssassin")) {
             visibility.push({ id: "untrustworthyServantSeesAssassin", viewers: ["untrustworthyServant"], visible: [rule.assassin] })
         }
+    }
+    if (changes.messengerSeniorSeesJunior && characters.includes("messengerSenior") && characters.includes("messengerJunior")
+        && !visibility.some(visibilityRule => visibilityRule.id === "messengerSeniorSeesJunior")) {
+        visibility.push({ id: "messengerSeniorSeesJunior", viewers: ["messengerSenior"], visible: ["messengerJunior"], revealCharacter: ["messengerJunior"] })
     }
     if (changes.sorcererEvilHidden && characters.includes("sorcererEvil")) {
         const evilSeesEvil = visibility.find(visibilityRule => visibilityRule.id === "evilSeesEvil")

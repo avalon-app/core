@@ -1,7 +1,9 @@
 import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
 import { Rule } from './rule';
-import { getAlignment, getAssassinSeat, getPendingActions, getPlayableCards, getShowableLoyalty } from './selectors';
+import {
+    getAlignment, getAssassinSeat, getGoodMessagesLeft, getPendingActions, getPlayableCards, getShowableLoyalty
+} from './selectors';
 import {
     GameResult, GameState, LoyaltyCheck, PendingAction, PendingLoyaltyCheck, QuestStatus, Recruitment, Stage, StartInfo
 } from './types';
@@ -50,6 +52,14 @@ export type QuestView = {
             /** Only shown to the Excalibur holder. */
             readonly originalCard?: QuestCardKind
         }
+        /** The card the leader set aside (`rule.ambush`); it is not in `cards`. */
+        readonly ambush?: {
+            readonly target: number
+            /** Only shown to that quest's leader. */
+            readonly card?: QuestCardKind
+        }
+        /** The side whose messengers' aid was used on the fifth quest (see `QuestResult.messengerAid`). */
+        readonly messengerAid?: Alignment
     }
 }
 
@@ -88,6 +98,8 @@ export type PlayerView = {
     readonly playableCards?: readonly QuestCardKind[]
     /** The loyalty cards the viewer may show now (`getShowableLoyalty`); present only while they are being checked. */
     readonly showableLoyalty?: readonly Alignment[]
+    /** How many more good messages the viewer may play (good messengers only): 2 at first, 0 once both counted. */
+    readonly goodMessagesLeft?: number
     readonly rule: Rule
     readonly stage: Stage
     readonly leader: number
@@ -109,6 +121,8 @@ export type PlayerView = {
     /** The assassin's guess in the recruitment stage, and whether it found the untrustworthy servant. */
     readonly recruitment?: Recruitment
     readonly assassination?: { readonly assassin: number; readonly target: number }
+    /** The assassination of the two good messengers instead of Merlin (messenger module). */
+    readonly messengerAssassination?: { readonly assassin: number; readonly targets: readonly [number, number] }
     readonly result?: GameResult
     /** Every seat's character and final alignment — only once the game has ended. */
     readonly players?: readonly { readonly character: CharacterKey; readonly alignment: Alignment }[]
@@ -133,8 +147,9 @@ const getKnownPlayers = (state: GameState, seat: number): KnownPlayer[] => {
 /**
  * Projects the full game state onto what one player — or a spectator, when `seat` is omitted — may know:
  * their own character and alignment, what their visibility rules and start-of-game information reveal, the quest
- * and loyalty cards they may play or show, public game progress, the results of their own Lady of the Lake and
- * Excalibur uses, and the loyalty cards they were shown or showed. Pending votes, played cards and the loyalty cards
+ * and loyalty cards they may play or show (and a good messenger's remaining messages), public game progress, the
+ * results of their own Lady of the Lake and Excalibur uses, the cards they set aside as leader in an ambush, and
+ * the loyalty cards they were shown or showed. Pending votes, played cards and the loyalty cards
  * of others stay hidden; everything, everyone's character included, is revealed once the game has ended.
  * A version 2 state (2.0, 2.1) is accepted.
  *
@@ -146,7 +161,9 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
     const self = seat === undefined ? undefined : { seat, character: state.characters[seat], alignment: getAlignment(state, seat) }
 
     const quests: QuestView[] = state.quests.map(quest => {
-        const isExcaliburHolder = seat !== undefined && quest.teams.length > 0 && quest.teams[quest.teams.length - 1].excaliburHolder === seat
+        const lastTeam = quest.teams.length > 0 ? quest.teams[quest.teams.length - 1] : undefined
+        const isExcaliburHolder = seat !== undefined && lastTeam?.excaliburHolder === seat
+        const isLeader = seat !== undefined && lastTeam?.leader === seat
         return {
             teamSize: quest.teamSize,
             failsRequired: quest.failsRequired,
@@ -169,6 +186,10 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
                     ...(quest.result.excalibur ? {
                         excalibur: isExcaliburHolder ? { ...quest.result.excalibur } : { target: quest.result.excalibur.target },
                     } : {}),
+                    ...(quest.result.ambush ? {
+                        ambush: isLeader ? { ...quest.result.ambush } : { target: quest.result.ambush.target },
+                    } : {}),
+                    ...(quest.result.messengerAid ? { messengerAid: quest.result.messengerAid } : {}),
                 },
             } : {}),
         }
@@ -190,6 +211,8 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
     const startInfo = (state.startInfo ?? []).flatMap(({ viewer, ...info }) => viewer === seat ? [info] : [])
     const playableCards = seat === undefined ? [] : getPlayableCards(state, seat)
     const showableLoyalty = seat === undefined ? [] : getShowableLoyalty(state, seat)
+    const character = self?.character
+    const isGoodMessenger = character === "messengerSenior" || character === "messengerJunior"
     const seesLoyalty = (check: LoyaltyCheck) => ended || check.viewer === seat || check.target === seat
 
     return {
@@ -198,6 +221,7 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
         ...(startInfo.length ? { startInfo } : {}),
         ...(playableCards.length ? { playableCards } : {}),
         ...(showableLoyalty.length ? { showableLoyalty } : {}),
+        ...(self && isGoodMessenger ? { goodMessagesLeft: getGoodMessagesLeft(state, self.seat) } : {}),
         rule: JSON.parse(JSON.stringify(state.rule)),
         stage: state.stage,
         leader: state.leader,
@@ -225,6 +249,9 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
         ...(state.revealer ? { revealer: { ...state.revealer } } : {}),
         ...(state.recruitment ? { recruitment: { ...state.recruitment } } : {}),
         ...(state.assassination ? { assassination: { ...state.assassination } } : {}),
+        ...(state.messengerAssassination ? {
+            messengerAssassination: { assassin: state.messengerAssassination.assassin, targets: [...state.messengerAssassination.targets] as [number, number] },
+        } : {}),
         ...(state.result ? { result: { ...state.result } } : {}),
         ...(ended ? { players: state.characters.map((character, index) => ({ character, alignment: getAlignment(state, index) })) } : {}),
         pendingActions,

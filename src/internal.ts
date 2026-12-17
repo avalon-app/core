@@ -6,7 +6,7 @@ import { GameState, STATE_VERSION, WinReason } from './types';
 /**
  * A deeply mutable copy of a readonly type, used for the private working copy inside the engine.
  */
-export type Draft<T> = T extends readonly (infer U)[] ? Draft<U>[] : T extends object ? { -readonly [K in keyof T]: Draft<T[K]> } : T
+export type Draft<T> = T extends object ? { -readonly [K in keyof T]: Draft<T[K]> } : T
 
 export type DraftState = Draft<GameState>
 

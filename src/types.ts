@@ -21,16 +21,18 @@ export const STATE_VERSION = 3
  * - `quest`: every team member plays a quest card (`playQuestCard`). The Excalibur holder may already make
  *   their decision (`useExcalibur`); it stays secret until the quest resolves.
  * - `excalibur`: every card is in but the Excalibur holder has not decided yet (`useExcalibur`).
+ * - `ambush`: every card is in and Excalibur has been used (`rule.ambush` only); the leader sets one team member's
+ *   card aside, looking at it (`ambush`). It does not count.
  * - `ladyOfTheLake`: the Lady of the Lake holder examines a player (`useLadyOfTheLake`).
  * - `loyalty`: the player whose loyalty is being checked shows a loyalty card (`showLoyalty`); see
  *   `GameState.pendingLoyaltyCheck`.
  * - `recruitment`: good won three quests and the untrustworthy servant is in play; the assassin guesses who he is
  *   (`recruit`) before the assassination.
- * - `assassination`: good won three quests; the assassin — or the recruited untrustworthy servant — names Merlin
- *   (`assassinate`).
+ * - `assassination`: good won three quests; the assassin — or the recruited untrustworthy servant — names Merlin,
+ *   or both good messengers when the messengers are in play (`assassinate`).
  * - `ended`: see `GameState.result`.
  */
-export type Stage = "teamBuilding" | "teamVote" | "watch" | "quest" | "excalibur" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
+export type Stage = "teamBuilding" | "teamVote" | "watch" | "quest" | "excalibur" | "ambush" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
 
 /**
  * A proposed team and the vote on it.
@@ -62,11 +64,14 @@ export type QuestStatus = "pending" | "active" | "succeeded" | "failed"
 
 export type QuestResult = {
     readonly success: boolean
-    /** How many cards count as fails (see `QUEST_CARDS`). */
+    /**
+     * How many fails the result was decided on: the cards that count as fails (see `QUEST_CARDS`), one fewer or one
+     * more when the messengers' aid was used (`messengerAid`).
+     */
     readonly failCount: number
     /**
      * The revealed cards without seats, in the fixed `QUEST_CARDS` order (successes first), after any Excalibur
-     * switch. `getLegacyQuestCards` gives the 2.x `boolean[]` reading.
+     * switch and without the card the ambush set aside. `getLegacyQuestCards` gives the 2.x `boolean[]` reading.
      */
     readonly cards: readonly QuestCardKind[]
     /** Present when the Excalibur holder switched a card. */
@@ -75,6 +80,19 @@ export type QuestResult = {
         /** The target's card before it was switched — known only to the Excalibur holder. */
         readonly originalCard: QuestCardKind
     }
+    /** The card the leader set aside (`rule.ambush`): it is not in `cards` and did not count. */
+    readonly ambush?: {
+        /** The team member whose card it was (public). */
+        readonly target: number
+        /** The card, after any Excalibur switch — known only to the leader. */
+        readonly card: QuestCardKind
+    }
+    /**
+     * The side whose messengers' aid was used on the fifth quest (messenger module): `good` took one fail away, `evil`
+     * added one. Absent when neither side had it, when both had it (they cancel out), and when it would have turned
+     * the result against the side that had it.
+     */
+    readonly messengerAid?: Alignment
 }
 
 export type Quest = {
@@ -178,6 +196,10 @@ export type WinReason =
      * no assassination (`GameResult.soloWinner`).
      */
     | "rogueSoloWin"
+    /** The assassin named both good messengers instead of Merlin, and got them right. */
+    | "messengersAssassinated"
+    /** The assassin named both good messengers instead of Merlin, and got at least one wrong. */
+    | "messengersMissed"
 
 export type GameResult = {
     /** The side that won; for `rogueSoloWin` the rogue's side, although only the rogue wins (see `getWinners`). */
@@ -214,6 +236,11 @@ export type GameState = {
     readonly loyaltyChecks?: readonly LoyaltyCheck[]
     /** Private start-of-game information (see `StartInfo`). Absent when nobody gets any. */
     readonly startInfo?: readonly StartInfo[]
+    /**
+     * The seat behind every good message that counted (messenger module), one entry per message, in order. Secret: it
+     * tells who the good messengers are. Each good messenger may have two (see `getPlayableCards`).
+     */
+    readonly goodMessages?: readonly number[]
     /** The revealer, once two quests have failed (public). */
     readonly revealer?: {
         readonly seat: number
@@ -221,9 +248,15 @@ export type GameState = {
         readonly afterQuest: number
     }
     readonly recruitment?: Recruitment
+    /** The assassination of Merlin. */
     readonly assassination?: {
         readonly assassin: number
         readonly target: number
+    }
+    /** The assassination of the two good messengers instead (messenger module). */
+    readonly messengerAssassination?: {
+        readonly assassin: number
+        readonly targets: readonly [number, number]
     }
     readonly result?: GameResult
 }
@@ -246,12 +279,18 @@ export type GameAction =
      * last card is played) and during `excalibur`.
      */
     | { readonly type: "useExcalibur"; readonly player: number; readonly target: number | null }
+    /** The leader sets aside the card of a team member (`target`, possibly himself) and looks at it (`rule.ambush`). */
+    | { readonly type: "ambush"; readonly player: number; readonly target: number }
     | { readonly type: "useLadyOfTheLake"; readonly player: number; readonly target: number }
     /** The target of the pending loyalty check shows a loyalty card; `getShowableLoyalty` lists the ones allowed. */
     | { readonly type: "showLoyalty"; readonly player: number; readonly shown: Alignment }
     /** The assassin guesses who the untrustworthy servant is. */
     | { readonly type: "recruit"; readonly player: number; readonly target: number }
-    | { readonly type: "assassinate"; readonly player: number; readonly target: number }
+    /**
+     * Give either `target` to name Merlin or, when the messengers are in play, `targets` to name both good messengers
+     * (in any order).
+     */
+    | { readonly type: "assassinate"; readonly player: number; readonly target?: number; readonly targets?: readonly [number, number] }
 
 export type GameActionType = GameAction["type"]
 

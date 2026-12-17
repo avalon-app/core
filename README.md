@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake (classic or with loyalty cards), Excalibur, the Lancelot variants, the Big Box characters, sorcerers and rogues, and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
+A framework-agnostic TypeScript game engine for *The Resistance: Avalon*. It deals the characters, runs team building, votes, quests, Lady of the Lake (classic or with loyalty cards), Excalibur, the Lancelot variants, the Big Box characters, the sorcerer, rogue and messenger modules, the ambush, and the assassination, decides who wins — and tells each player only what they are allowed to know. The UI and networking are up to you.
 
 - **Package**: `@avalon-app/core`
 - **License**: MIT
@@ -22,9 +22,9 @@ pnpm add @avalon-app/core
 - **Pure, immutable reducer**: `applyAction(state, action)` returns a new state. An illegal move throws an `AvalonError` and changes nothing.
 - **Self-contained, JSON-serialisable state**: the game keeps its own copy of the rule, so it can be stored, sent over the network and restored as-is.
 - **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, the player whose loyalty is checked, assassin), plays only the quest cards its character allows (`getPlayableCards`) and shows only the loyalty cards it may (`getShowableLoyalty`).
-- **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, the loyalty cards shown to others, and the private results of Lady of the Lake and Excalibur.
-- **Optional modules**: Lady of the Lake (classic, or with the Big Box loyalty cards), Excalibur, three Lancelot variants, early assassination.
-- **Big Box characters**: all seven that join on their own — the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute, the revealer, the trickster and the troublemaker (who may / must lie when their loyalty is checked) — and the sorcerer and rogue modules (magic cards; rogue cards, the watch token and the rogues' solo wins). `withCharacters` swaps them into a preset. The messenger module and the plot cards follow in later releases.
+- **Per-player views**: `getPlayerView(state, seat)` hides other players' characters, pending votes, who played which quest card, the loyalty cards shown to others, and the private results of Lady of the Lake, Excalibur and the ambush.
+- **Optional modules**: Lady of the Lake (classic, or with the Big Box loyalty cards), Excalibur, the ambush (the Big Box trapper module), three Lancelot variants, early assassination.
+- **Big Box characters**: all seven that join on their own — the cleric, the untrustworthy servant (with the recruitment stage), the lunatic, the brute, the revealer, the trickster and the troublemaker (who may / must lie when their loyalty is checked) — and the sorcerer, rogue and messenger modules (magic cards; rogue cards, the watch token and the rogues' solo wins; message cards, the messengers' aid on the fifth quest and their assassination). `withCharacters` swaps them into a preset. The plot cards follow in a later release.
 - **Injectable randomness**: unpredictable by default (Web Crypto), seedable for tests and replays.
 
 ## Quick Start
@@ -83,20 +83,21 @@ Persisted games carry `state.version`. The engine reads the current `STATE_VERSI
 | `watch` | `giveWatchToken` | the leader, once the team is approved, when a rogue is in play (not on the first two quests with 5–6 players) |
 | `quest` | `playQuestCard` (and an early `useExcalibur`) | every team member, once (the Excalibur holder may already decide) |
 | `excalibur` | `useExcalibur` | the Excalibur holder, only if they had not decided by the time the last card was played |
+| `ambush` | `ambush` | the leader, once every card is in and Excalibur has been used, with `rule.ambush` |
 | `ladyOfTheLake` | `useLadyOfTheLake` | the Lady of the Lake holder |
 | `loyalty` | `showLoyalty` | the player whose loyalty is checked (the Lady of the Lake's target, with loyalty cards) |
 | `recruitment` | `recruit` | the assassin, when the untrustworthy servant is in play |
-| `assassination` | `assassinate` | the assassin, or the untrustworthy servant once recruited |
+| `assassination` | `assassinate` | the assassin, or the untrustworthy servant once recruited: Merlin, or both good messengers |
 | `ended` | — | see `state.result` |
 
 ```
-teamBuilding ─► teamVote ─┬─ approved ─► (watch) ─► quest ─► (excalibur) ─► quest resolved
-      ▲                   │                                                       │
+teamBuilding ─► teamVote ─┬─ approved ─► (watch) ─► quest ─► (excalibur) ─► (ambush) ─► quest resolved
+      ▲                   │                                                                   │
       └── next leader ◄───┴─ rejected  (proposal limit reached ─► ended, evil wins)
-                                                                                  │
-      a rogue's second rogue card on his side's third win ──────────────────────► ended, the rogue wins alone
-      3 quests failed ──────────────────────────────────────────────────────────► ended, evil wins
-      3 quests succeeded ─► (recruitment) ─► assassination ─► ended (Merlin hit: evil wins · missed: good wins)
+                                                                                              │
+      a rogue's second rogue card on his side's third win ──────────────────────────────────► ended, the rogue wins alone
+      3 quests failed ──────────────────────────────────────────────────────────────────────► ended, evil wins
+      3 quests succeeded ─► (recruitment) ─► assassination ─► ended (Merlin or both messengers hit: evil wins · missed: good wins)
       otherwise ─► (ladyOfTheLake (─► loyalty) after quests 2–4) ─► next quest, next leader ─► teamBuilding
 ```
 
@@ -113,10 +114,11 @@ Every action has a `type` and the acting `player` (seat).
 | `giveWatchToken` | `target` | The leader gives the watch token to a member of the approved team (the leader too, if on it). See [Sorcerers and Rogues](#sorcerers-and-rogues). |
 | `playQuestCard` | `card` | A card the seat may play (see [Quest Cards](#quest-cards)). The 2.x form `success: true / false` still works and means `"success"` / `"fail"`. |
 | `useExcalibur` | `target` (seat or `null`) | The holder switches another team member's card, or declines with `null`. They may decide during `quest` while the cards are being played: the decision stays secret and is applied as the last card comes in, skipping the `excalibur` stage. |
+| `ambush` | `target` | The leader sets aside the card of a team member (himself included) and looks at it; it does not count. See [Messengers and the Ambush](#messengers-and-the-ambush). |
 | `useLadyOfTheLake` | `target` | Not the holder or a former holder. The target becomes the next holder — with loyalty cards, once they have shown one (`showLoyalty`). |
 | `showLoyalty` | `shown` (`"good"` / `"evil"`) | The checked player shows a loyalty card: one from `getShowableLoyalty` (see [Loyalty Checks](#loyalty-checks)). |
 | `recruit` | `target` | The assassin guesses who the untrustworthy servant is. If right, he turns evil and assassinates instead of the assassin. |
-| `assassinate` | `target` | Hitting Merlin wins for evil, missing wins for good. |
+| `assassinate` | `target`, or `targets` | `target`: hitting Merlin wins for evil, missing wins for good. With the messengers in play the assassin may give `targets: [seat, seat]` instead: naming both good messengers (in any order) wins for evil, anything else for good. |
 
 ## Queries
 
@@ -125,7 +127,7 @@ Every action has a `type` and the acting `player` (seat).
 | `getPendingActions(state)` | The actions the game waits for and who may perform them. |
 | `getPlayerView(state, seat?)` | What one seat (or a spectator) may know. |
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | The quest being played (or `undefined` / `-1`). |
-| `getCurrentTeam(state)` | The team being voted on, receiving the watch token or on the quest. |
+| `getCurrentTeam(state)` | The team being voted on, receiving the watch token or on the quest (Excalibur and the ambush included). |
 | `getScore(state)` | `{ succeeded, failed }`. |
 | `getAlignment(state, seat)` | The seat's current alignment (Lancelots may switch; a recruited untrustworthy servant is evil). |
 | `areLancelotsSwitched(state)` | Whether the Lancelots are currently swapped. |
@@ -133,6 +135,7 @@ Every action has a `type` and the acting `player` (seat).
 | `getShowableLoyalty(state, seat)` | The loyalty cards the seat may show now — empty unless its loyalty is being checked. The engine checks `showLoyalty` against the same list. |
 | `getWinners(state)` | The seats that won, once the game has ended — only the rogue after his solo win. Use it to record wins rather than comparing alignments yourself. |
 | `getRogueTokens(stateOrView)` | `{ rogueSuccess, rogueFail }`: how many quests show each rogue card. Works on a `PlayerView` too. |
+| `getMessageTokens(stateOrView)` | `{ goodMessage, evilMessage }`: how many of each message card the quest results show. Works on a `PlayerView` too. |
 | `getLadyOfTheLakeMode(rule)` | `"classic"`, `"loyalty"` or `undefined` (no Lady of the Lake); `true` reads as `"classic"`. |
 | `getLegacyQuestCards(result)` | A quest result's cards read as 2.x booleans (see [Upgrading from 2.1](#upgrading-from-21)). |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | Seat lookups. `getAssassinSeat` is the recruited untrustworthy servant's seat once he has been recruited. |
@@ -146,6 +149,7 @@ Every action has a `type` and the acting `player` (seat).
 | `lancelot` | — | `"rule1"`, `"rule2"` or `"rule3"` (see below); uses the Lancelot presets (7–12 players). |
 | `ladyOfTheLake` | `false` | Lady of the Lake, used after quests 2, 3 and 4. It starts with the player on the first leader's right. `true` or `"classic"`: the holder learns the target's alignment. `"loyalty"`: the target shows a loyalty card instead (see [Loyalty Checks](#loyalty-checks)); required with the trickster or troublemaker. |
 | `excalibur` | `false` | Excalibur. |
+| `ambush` | `false` | The ambush (8 players or more): every team takes one more member, and the leader sets one card aside (see [Messengers and the Ambush](#messengers-and-the-ambush)). |
 | `allowEarlyAssassination` | `false` | The assassin may assassinate at any time, not only after good wins three quests. |
 
 `getSupportedPlayerCounts({ lancelot? })` lists the presets. To customise a rule, spread it and pass it to `createGame`, which validates it (`validateRule` does the same on its own):
@@ -158,7 +162,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | --- | --- |
 | `characters` | The characters in play (public); `createGame` deals them. |
 | `assassin` | The evil character who assassinates (Morgana in the 10-player Lancelot preset). |
-| `quests` | 5 × `{ teamSize, failsRequired }`. |
+| `quests` | 5 × `{ teamSize, failsRequired }`. With `ambush`, the game's quests (`state.quests[i].teamSize`) take one more member than this. |
+| `ambush` | Optional; `true` turns on the ambush. `validateRule` rejects it below 8 players (`details.reason` `"ambushPlayerCount"`). |
 | `teamProposalLimit` | `{ scope: "quest", max: 5 }` is the classic rule: the 5th rejected team in a quest makes evil win. `scope: "game"` counts proposals across the whole game. |
 | `visibility` | What characters learn about each other at the start (see below). |
 
@@ -183,6 +188,8 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `troublemaker` | good | Must show the evil loyalty card when his loyalty is checked — to the cleric too, if he is the first leader. |
 | `sorcererGood`, `sorcererEvil` | good, evil | May play magic cards; the evil sorcerer never plays fail (sorcerer module, see below). |
 | `rogueGood`, `rogueEvil` | good, evil | May play their rogue card, and may win alone (rogue module, see below). Nobody knows the evil rogue, nor he anyone. |
+| `messengerSenior`, `messengerJunior` | good | May play good messages, two each per game (messenger module, see below). The assassin may name both instead of Merlin. |
+| `messengerEvil` | evil | May play evil messages (messenger module). Known to Merlin and the evil team like a minion. |
 
 The rulebook recommends the first five from 7 players, and the trickster and troublemaker for games that check loyalty; the engine enforces neither. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
 
@@ -192,6 +199,7 @@ withCharacters(createRule(7), { add: ["untrustworthyServant", "lunatic"], remove
 withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] });
 withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true });
 withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] });                // or just one rogue
+withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "messengerEvil"], messengerSeniorSeesJunior: true });
 ```
 
 Without `remove`, each evil character replaces a minion and each good one a loyal servant. Set `assassin` before adding the untrustworthy servant, since he is shown `rule.assassin`. With the trickster or troublemaker in play, a Lady of the Lake must use loyalty cards: `validateRule` (and so `withCharacters` and `createGame`) rejects `ladyOfTheLake: true` or `"classic"` with `details.reason` `"ladyOfTheLakeMode"`.
@@ -222,6 +230,20 @@ The cleric's start-of-game check is a loyalty check too: a troublemaker first le
 
 `getWinners(state)` applies all of this. Rogues and sorcerers may be combined with each other and with the other characters.
 
+### Messengers and the Ambush
+
+**Messengers** (`messengerSenior`, `messengerJunior`, `messengerEvil`, always all three — `validateRule` rejects one or two with `details.reason` `"messengerCharacters"`; the rulebook recommends them from 7 players, which is not enforced):
+
+- The good messengers may play `goodMessage` (counts as a success) instead of `success`, until two of their own messages have counted; `PlayerView.goodMessagesLeft` tells each of them how many he has left. The evil messenger may play `evilMessage` (counts as a fail) as well as `success` and `fail`, with no limit.
+- **Message tokens**: every message among a quest's revealed cards leaves a token; `getMessageTokens` counts them.
+- **Aid**: when the fifth quest's cards are revealed, three good messages or more over the game (that quest's included) take one fail away from it, and two evil messages or more add one; if both sides have it, they cancel out. The aid changes the fail count before the magic cards are counted. The rulebook says a side *may* use it, so the engine does not use it when it would turn the result against that side (with an odd number of magic cards), nor for good when there is no fail to take away. When it is used, `result.messengerAid` is the side, and `failCount` includes it.
+- **Assassination**: after good wins, the assassin may name both good messengers instead of Merlin (`assassinate` with `targets`). Both right: evil wins (`"messengersAssassinated"`); otherwise good wins (`"messengersMissed"`). The record is `state.messengerAssassination` `{ assassin, targets }`. The recruited untrustworthy servant has the same choice.
+- **Optional rule**: `withCharacters(rule, { add: [...], messengerSeniorSeesJunior: true })` lets the senior messenger know the junior one (visibility rule `messengerSeniorSeesJunior`), not the other way round.
+
+A message that Excalibur switches or the ambush sets aside leaves no token and does not count against the allowance.
+
+**The ambush** (`rule.ambush`, the rulebook's trapper module, 8 players or more): every team takes one more member than `rule.quests` says. Once every card is in and Excalibur has been used, the game enters `ambush` and the leader sets aside the card of one team member, himself included (`ambush` with `target`). That card is not counted at all: it is left out of `result.cards`, and a magic, message or rogue card set aside reverses nothing and leaves no token. Everyone sees whose card it was (`result.ambush.target`); only that quest's leader sees the card (`result.ambush.card`), after any Excalibur switch.
+
 ### Quest Cards
 
 Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each one counts:
@@ -232,9 +254,9 @@ Quest cards are recorded by kind (`QuestCardKind`). `QUEST_CARDS` says how each 
 | `fail` | fail | evil players (the brute only on quests 1–3) |
 | `rogueSuccess`, `rogueFail` | success, fail | the good rogue, the evil rogue — not while holding the watch token |
 | `magic` | neither; an odd number reverses the result | both sorcerers |
-| `goodMessage`, `evilMessage` | success, fail | reserved for the messenger module |
+| `goodMessage`, `evilMessage` | success, fail | the good messengers (two each per game), the evil messenger |
 
-A quest fails when at least `failsRequired` cards count as fails; an odd number of magic cards then reverses the result. `QuestResult.cards` lists the cards in the `QUEST_CARDS` order, so it never tells who played what.
+A quest resolves in this order: Excalibur switches a card; the ambush sets one aside; the cards that count as fails are counted against `failsRequired`, with the messengers' aid on the fifth quest taking one away or adding one; an odd number of magic cards then reverses the result. `QuestResult.cards` lists the counted cards in the `QUEST_CARDS` order, so it never tells who played what. `getLegacyQuestCards` reads messages as the success or fail they count as.
 
 Excalibur swaps the target's card for a standard card that counts the other way: a card that counts as a success (`rogueSuccess` included) becomes `fail`, one that counts as a fail becomes `success`, and `magic` becomes `success`, which cancels its reversal. A rogue card switched this way leaves no rogue token. `excalibur.originalCard` keeps the card that was played.
 
@@ -242,11 +264,12 @@ Excalibur swaps the target's card for a standard card that counts the other way:
 
 | `id` | Viewers | They see |
 | --- | --- | --- |
-| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer, trickster, evil sorcerer and untrustworthy servant (not the evil rogue) |
+| `merlinSeesEvil` | Merlin | Morgana, Assassin, Oberon, Minions, evil Lancelot (not Mordred); with `withCharacters`, also the lunatic, brute, revealer, trickster, evil sorcerer, evil messenger and untrustworthy servant (not the evil rogue) |
 | `percivalSeesMerlinAndMorgana` | Percival | Merlin and Morgana, without knowing which is which |
-| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer, trickster, evil sorcerer) | each other and the evil Lancelot (identified as such); not Oberon, the untrustworthy servant or the evil rogue, nor a hidden evil sorcerer (`sorcererEvilHidden`) |
+| `evilSeesEvil` | Morgana, Assassin, Mordred, Minions (and the lunatic, brute, revealer, trickster, evil sorcerer, evil messenger) | each other and the evil Lancelot (identified as such); not Oberon, the untrustworthy servant or the evil rogue, nor a hidden evil sorcerer (`sorcererEvilHidden`) |
 | `lancelotsSeeEachOther` | both Lancelots (`rule3` only) | each other |
 | `untrustworthyServantSeesAssassin` | the untrustworthy servant (added by `withCharacters`) | the character in `rule.assassin` |
+| `messengerSeniorSeesJunior` | the senior messenger (`withCharacters` with `messengerSeniorSeesJunior`) | the junior messenger, identified as such |
 
 Use the `id` to localise the hint you show.
 
@@ -265,6 +288,8 @@ Use the `id` to localise the hint you show.
 - The revealer (`revealer`) and the assassin's recruitment guess (`recruitment`) are public.
 - The watch token holder (`teams[i].watchTokenHolder`) is public; so are the rogue cards in quest results (`getRogueTokens(view)`).
 - `result` carries `soloWinner` and `partialWinner` when a rogue won alone or partially.
+- The messages in quest results (`getMessageTokens(view)`), a quest's `result.messengerAid` and `messengerAssassination` are public. Who played the good messages is not; each good messenger gets `goodMessagesLeft`.
+- In an ambush, whose card was set aside (`result.ambush.target`) is public; the card itself (`result.ambush.card`) is only shown to that quest's leader.
 
 Omit `seat` for a spectator view.
 
@@ -306,11 +331,30 @@ Every invalid call throws an `AvalonError` with a stable `code` and optional `de
 | `EXCALIBUR_HOLDER_REQUIRED` | Excalibur is in play but the proposal names no holder. |
 | `INVALID_EXCALIBUR_HOLDER` | The holder is not a team member, or is the leader. |
 | `INVALID_EXCALIBUR_TARGET` | The target is not another team member. |
+| `INVALID_AMBUSH_TARGET` | The ambush's target is not a member of the team. |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | The target is not a seat, or is the holder or a former holder. |
 | `INVALID_LOYALTY_CARD` | `shown` is not `"good"` or `"evil"`. |
 | `LOYALTY_CARD_NOT_SHOWABLE` | The seat may not show that loyalty card (`details.showable`). |
 | `INVALID_RECRUITMENT_TARGET` | The target is not a seat, or is the assassin. |
-| `INVALID_ASSASSINATION_TARGET` | The target is not a seat, or is the assassin. |
+| `INVALID_ASSASSINATION_TARGET` | The target is not a seat, or is the assassin; or `targets` is not two different seats other than the assassin, comes with `target`, or is given without the messengers (`details.reason`). |
+
+## Upgrading from 2.4
+
+Games and rules saved by 2.4 (and earlier) play on unchanged: `STATE_VERSION` is still 3 and every new field is optional. What is new, and may need a case in exhaustive code:
+
+| Where | 2.5 |
+| --- | --- |
+| `CharacterKey` | `messengerSenior`, `messengerJunior`, `messengerEvil` |
+| `Rule`, `RuleOptions` | `ambush?` |
+| `Stage`, `GameAction` | stage `ambush`, action `ambush`; `assassinate` takes `targets?` (its `target` is now optional) |
+| `QuestResult`, `QuestView` | `ambush?`, `messengerAid?` |
+| `GameState`, `PlayerView` | `messengerAssassination?`; `GameState.goodMessages?` (secret), `PlayerView.goodMessagesLeft?` |
+| `WinReason` | `messengersAssassinated`, `messengersMissed` |
+| `CharacterChanges` | `messengerSeniorSeesJunior?` |
+| Queries | `getMessageTokens` |
+| Errors | `INVALID_AMBUSH_TARGET`; `INVALID_RULE` reasons `messengerCharacters`, `ambushPlayerCount` |
+
+`QuestResult.failCount` includes the messengers' aid when it is used; `cards` never includes the card the ambush set aside.
 
 ## Upgrading from 2.3
 

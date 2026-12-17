@@ -6,7 +6,9 @@ import {
     isTeamProposalLimitReached, nextSeat, startTeamBuilding, usesWatchToken
 } from './internal';
 import { getLadyOfTheLakeMode } from './rule';
-import { getAlignment, getAssassinSeat, getCurrentQuestIndex, getLoyaltyCardsOf, getPlayableCardsOnQuest } from './selectors';
+import {
+    getAlignment, getAssassinSeat, getCurrentQuestIndex, getLoyaltyCardsOf, getMessageTokens, getPlayableCardsOnQuest
+} from './selectors';
 import { GameAction, GameState, Stage } from './types';
 import { upgradeState } from './upgrade';
 
@@ -162,7 +164,16 @@ const playQuestCard = (draft: DraftState, action: ActionOf<"playQuestCard">) => 
         // The holder has not decided yet: wait for them.
         draft.stage = "excalibur"
     } else {
-        resolveQuest(draft, questIndex, quest.pendingExcaliburTarget ?? null)
+        afterExcalibur(draft, questIndex)
+    }
+}
+
+/** Every card is in and Excalibur has been used: the leader sets a card aside, or the quest resolves. */
+const afterExcalibur = (draft: DraftState, questIndex: number) => {
+    if (draft.rule.ambush) {
+        draft.stage = "ambush"
+    } else {
+        resolveQuest(draft, questIndex)
     }
 }
 
@@ -181,28 +192,73 @@ const useExcalibur = (draft: DraftState, action: ActionOf<"useExcalibur">) => {
     if (target !== null && (!team.members.includes(target) || target === holder)) {
         throw new AvalonError("INVALID_EXCALIBUR_TARGET", "Excalibur must target another team member", { target, holder, members: team.members })
     }
-    if (draft.stage === "quest") {
-        // Decided while cards are still being played: keep it secret and apply it when the last card is in.
-        quest.pendingExcaliburTarget = target
-        return
+    // Applied when the quest resolves; decided while cards are still being played, it stays secret until then.
+    quest.pendingExcaliburTarget = target
+    if (draft.stage === "excalibur") {
+        afterExcalibur(draft, questIndex)
+    }
+}
+
+const ambush = (draft: DraftState, action: ActionOf<"ambush">) => {
+    expectStage(draft, action, ["ambush"])
+    const { questIndex, team } = currentQuestAndTeam(draft)
+    expectActor(draft, action, [team.leader])
+    const { target } = action
+    if (!team.members.includes(target)) {
+        throw new AvalonError("INVALID_AMBUSH_TARGET", "The leader must set aside the card of a team member", { target, members: team.members })
     }
     resolveQuest(draft, questIndex, target)
+}
+
+/**
+ * The side whose messengers' aid applies to the fifth quest, given the cards that count on it: three good messages
+ * or more (this quest's included) take a fail away, two evil messages or more add one, and both cancel out. The
+ * rulebook says a side *may* use its aid, so it is not used when it would turn the result against that side (with an
+ * odd number of magic cards), nor by good when there is no fail to take away.
+ */
+const findMessengerAid = (draft: DraftState, questIndex: number, cards: readonly QuestCardKind[]): Alignment | undefined => {
+    if (questIndex !== 4) {
+        return undefined
+    }
+    const earlier = getMessageTokens(draft)
+    const good = earlier.goodMessage + cards.filter(card => card === "goodMessage").length >= 3
+    const evil = earlier.evilMessage + cards.filter(card => card === "evilMessage").length >= 2
+    if (good === evil) {
+        return undefined
+    }
+    const side: Alignment = good ? "good" : "evil"
+    const { failsRequired } = draft.quests[questIndex]
+    const without = tallyQuestCards(cards, failsRequired)
+    if (side === "good" && without.failCount === 0) {
+        return undefined
+    }
+    const wins = (success: boolean) => success === (side === "good")
+    const aided = tallyQuestCards(cards, failsRequired, side === "good" ? -1 : 1)
+    return wins(without.success) && !wins(aided.success) ? undefined : side
 }
 
 /**
  * Resolves a quest once every card is in, in this order:
  *
  * 1. Excalibur switches the target's card (see `switchQuestCard`).
- * 2. Count the cards that count as fails against `failsRequired`; an odd number of magic cards reverses the result.
- * 3. `afterQuestResolved`: a rogue's solo win, the revealer, then three wins or losses, recruitment, assassination,
+ * 2. The ambush sets the card of `ambushTarget` aside: it counts for nothing, as if never played.
+ * 3. Count the cards that count as fails against `failsRequired`. On the fifth quest the messengers' aid takes one
+ *    away or adds one (`findMessengerAid`); then an odd number of magic cards reverses the result.
+ * 4. Good messages that counted use up their messengers' allowance (`GameState.goodMessages`).
+ * 5. `afterQuestResolved`: a rogue's solo win, the revealer, then three wins or losses, recruitment, assassination,
  *    Lady of the Lake.
  */
-const resolveQuest = (draft: DraftState, questIndex: number, excaliburTarget: number | null) => {
+const resolveQuest = (draft: DraftState, questIndex: number, ambushTarget?: number) => {
     const quest = draft.quests[questIndex]
+    const excaliburTarget = quest.pendingExcaliburTarget ?? null
     const played = quest.pendingCards ?? []
-    const cards = played.map(({ player, card }) => player === excaliburTarget ? switchQuestCard(card) : card)
+    const switched = played.map(({ player, card }) => ({ player, card: player === excaliburTarget ? switchQuestCard(card) : card }))
     const targetCard = played.find(card => card.player === excaliburTarget)
-    const { success, failCount } = tallyQuestCards(cards, quest.failsRequired)
+    const setAside = switched.find(card => card.player === ambushTarget)
+    const counted = switched.filter(card => card !== setAside)
+    const cards = counted.map(({ card }) => card)
+    const messengerAid = findMessengerAid(draft, questIndex, cards)
+    const { success, failCount } = tallyQuestCards(cards, quest.failsRequired, messengerAid === "good" ? -1 : messengerAid === "evil" ? 1 : 0)
 
     quest.status = success ? "succeeded" : "failed"
     quest.result = {
@@ -211,6 +267,12 @@ const resolveQuest = (draft: DraftState, questIndex: number, excaliburTarget: nu
         // In a fixed order: the stored cards must not reveal who played what.
         cards: sortQuestCards(cards),
         ...(targetCard ? { excalibur: { target: targetCard.player, originalCard: targetCard.card } } : {}),
+        ...(setAside ? { ambush: { target: setAside.player, card: setAside.card } } : {}),
+        ...(messengerAid ? { messengerAid } : {}),
+    }
+    const goodMessages = counted.filter(({ card }) => card === "goodMessage").map(({ player }) => player)
+    if (goodMessages.length) {
+        draft.goodMessages = [...(draft.goodMessages ?? []), ...goodMessages]
     }
     delete quest.pendingCards
     delete quest.pendingExcaliburTarget
@@ -285,7 +347,7 @@ const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
 
 const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
     const allowedStages: Stage[] = draft.rule.allowEarlyAssassination
-        ? ["teamBuilding", "teamVote", "watch", "quest", "excalibur", "ladyOfTheLake", "loyalty", "assassination"]
+        ? ["teamBuilding", "teamVote", "watch", "quest", "excalibur", "ambush", "ladyOfTheLake", "loyalty", "assassination"]
         : ["assassination"]
     expectStage(draft, action, allowedStages)
     const assassin = getAssassinSeat(draft)
@@ -293,13 +355,32 @@ const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
         throw new AvalonError("INVALID_STAGE", "There is nobody to assassinate in this game", { action: action.type, actual: draft.stage })
     }
     expectActor(draft, action, [assassin])
-    const { target } = action
+    const { target, targets } = action
+    if (targets !== undefined) {
+        if (target !== undefined) {
+            throw new AvalonError("INVALID_ASSASSINATION_TARGET", "Name Merlin (target) or the messengers (targets), not both", { target, targets, reason: "targetAndTargets" })
+        }
+        return assassinateMessengers(draft, assassin, targets)
+    }
     if (!isSeat(draft, target) || target === assassin) {
         throw new AvalonError("INVALID_ASSASSINATION_TARGET", "The assassin must target another valid seat", { target, assassin })
     }
     draft.assassination = { assassin, target }
     const hit = draft.characters[target] === "merlin"
     endGame(draft, hit ? "evil" : "good", hit ? "merlinAssassinated" : "assassinationMissed")
+}
+
+/** The assassin names both good messengers instead of Merlin: evil wins only if both are right. */
+const assassinateMessengers = (draft: DraftState, assassin: number, targets: readonly number[]) => {
+    if (!draft.characters.includes("messengerSenior")) {
+        throw new AvalonError("INVALID_ASSASSINATION_TARGET", "There are no messengers to assassinate in this game", { targets, reason: "noMessengers" })
+    }
+    if (!Array.isArray(targets) || targets.length !== 2 || targets[0] === targets[1] || !targets.every(seat => isSeat(draft, seat) && seat !== assassin)) {
+        throw new AvalonError("INVALID_ASSASSINATION_TARGET", "The assassin must name two other valid seats", { targets, assassin, reason: "invalidTargets" })
+    }
+    draft.messengerAssassination = { assassin, targets: [targets[0], targets[1]] }
+    const hit = targets.every(seat => draft.characters[seat] === "messengerSenior" || draft.characters[seat] === "messengerJunior")
+    endGame(draft, hit ? "evil" : "good", hit ? "messengersAssassinated" : "messengersMissed")
 }
 
 /**
@@ -317,6 +398,7 @@ export const applyAction = (state: GameState, action: GameAction): GameState => 
         case "giveWatchToken": giveWatchToken(draft, action); break
         case "playQuestCard": playQuestCard(draft, action); break
         case "useExcalibur": useExcalibur(draft, action); break
+        case "ambush": ambush(draft, action); break
         case "useLadyOfTheLake": useLadyOfTheLake(draft, action); break
         case "showLoyalty": showLoyalty(draft, action); break
         case "recruit": recruit(draft, action); break

@@ -19,7 +19,8 @@ const isPermutationOf = (candidate: readonly unknown[], characters: readonly Cha
 
 /**
  * Starts a new game: validates the rule, deals the characters, picks the first leader, shuffles the Lancelot deck,
- * records start-of-game information (the cleric's) and opens the first quest. The rule is copied into the state,
+ * records start-of-game information (the cleric's) and opens the first quest. With `rule.ambush` every quest's
+ * `teamSize` is one more than in `rule.quests`. The rule is copied into the state,
  * so later changes to it have no effect.
  *
  * @throws {AvalonError} `INVALID_RULE`, `INVALID_CHARACTERS` or `INVALID_FIRST_LEADER`.
@@ -59,7 +60,8 @@ export const createGame = (rule: Rule, options: CreateGameOptions = {}): GameSta
         characters,
         stage: "teamBuilding",
         leader,
-        quests: rule.quests.map(({ teamSize, failsRequired }) => ({ teamSize, failsRequired, status: "pending", teams: [] })),
+        // The ambush adds a member to every team; the card the leader sets aside leaves the usual number to count.
+        quests: rule.quests.map(({ teamSize, failsRequired }) => ({ teamSize: teamSize + (rule.ambush ? 1 : 0), failsRequired, status: "pending", teams: [] })),
         ...(lancelotCards ? { lancelotDeck: { cards: lancelotCards, revealed: 0 } } : {}),
         // The Lady of the Lake starts with the player to the right of the first leader.
         ...(rule.ladyOfTheLake ? { ladyOfTheLake: { holder: previousSeat(leader, numberOfPlayers), uses: [] } } : {}),

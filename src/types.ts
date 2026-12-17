@@ -138,7 +138,7 @@ export type PendingLoyaltyCheck = Omit<LoyaltyCheck, "shown">
  * Something one seat learns at the start of the game besides the visibility rules.
  *
  * - `clericSeesFirstLeader`: the cleric learns the first leader's alignment. The troublemaker shows evil, as he would
- *   any loyalty check; the trickster shows his true alignment (there is no move at night to choose a lie).
+ *   any loyalty check, and the trickster shows good (he has no move at night to choose a card with).
  */
 export type StartInfo = {
     readonly id: "clericSeesFirstLeader"

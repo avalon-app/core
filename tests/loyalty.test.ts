@@ -197,13 +197,14 @@ describe("the trickster and the troublemaker", () => {
         expect(runQuest(eight(), [1, 7, 3], [7]).quests[0].status).toBe("failed")
     })
 
-    it("the troublemaker lies to the cleric too", () => {
+    it("both lie to the cleric", () => {
         // 8 players: 0 merlin, 1 percival, 2 cleric, 3 troublemaker, 4 loyalServant · 5 morgana, 6 assassin, 7 trickster
         const rule = withCharacters(createRule(8), { add: ["cleric", "troublemaker", "trickster"] })
         const deal = (firstLeader: number) => createGame(rule, { characters: rule.characters, firstLeader }).startInfo
         expect(deal(3)).toEqual([{ id: "clericSeesFirstLeader", viewer: 2, seat: 3, alignment: "evil" }])
-        // The trickster has no move at night to lie with.
-        expect(deal(7)).toEqual([{ id: "clericSeesFirstLeader", viewer: 2, seat: 7, alignment: "evil" }])
+        // The trickster has no move at night to choose a card with: he shows good.
+        expect(deal(7)).toEqual([{ id: "clericSeesFirstLeader", viewer: 2, seat: 7, alignment: "good" }])
+        expect(deal(5)).toEqual([{ id: "clericSeesFirstLeader", viewer: 2, seat: 5, alignment: "evil" }])
         expect(deal(4)).toEqual([{ id: "clericSeesFirstLeader", viewer: 2, seat: 4, alignment: "good" }])
     })
 

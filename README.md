@@ -174,7 +174,7 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `lunatic` | evil | Must play a fail card on every quest. |
 | `brute` | evil | May only play fail cards on the first three quests. |
 | `revealer` | evil | Is revealed to everyone once two quests have failed (`PlayerView.revealer`). |
-| `trickster` | evil | May show either loyalty card when his loyalty is checked. |
+| `trickster` | evil | May show either loyalty card when his loyalty is checked. If he is the first leader, the cleric sees him as good. |
 | `troublemaker` | good | Must show the evil loyalty card when his loyalty is checked — to the cleric too, if he is the first leader. |
 
 The rulebook recommends the first five from 7 players, and the trickster and troublemaker for games that check loyalty; the engine enforces neither. Add them to a preset with `withCharacters`, which keeps the number of good and evil players and updates the visibility rules:
@@ -197,7 +197,7 @@ In the Big Box edition a checked player is handed the two loyalty cards and show
 
 Everyone knows who checks whom; only the viewer and the target see `shown`, until the game ends. A player who has held the Lady of the Lake still cannot be examined.
 
-The cleric's start-of-game check follows the same rules for the troublemaker, who shows evil. The trickster has no move at night to choose a card with, so the cleric sees his true alignment.
+The cleric's start-of-game check is a loyalty check too: a troublemaker first leader shows evil, and a trickster first leader, who has no move at night to choose a card with, shows good.
 
 ### Quest Cards
 

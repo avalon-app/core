@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/avalon-app/core/compare/v2.2.0...v2.3.0) (2026-12-17)
+
+
+### Features
+
+* check loyalty with loyalty cards and add the trickster and troublemaker ([#23](https://github.com/avalon-app/core/issues/23)) ([ef41594](https://github.com/avalon-app/core/commit/ef415942fd3fc1a69a9bb5b1fa067dd91bddad8b))
+
 ## [2.2.0](https://github.com/avalon-app/core/compare/v2.1.0...v2.2.0) (2026-12-16)
 
 

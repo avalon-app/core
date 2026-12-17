@@ -37,6 +37,17 @@ export const CHARACTERS = {
     trickster: { alignment: "evil" },
     /** Must show the opposite loyalty card when their loyalty is checked. */
     troublemaker: { alignment: "good" },
+    /** May play magic cards, which reverse the result of a quest when there is an odd number of them. */
+    sorcererGood: { alignment: "good" },
+    /** May play magic cards, but never a fail card. */
+    sorcererEvil: { alignment: "evil" },
+    /** May play rogue success cards, and wins alone after the third successful quest if he played two of them. */
+    rogueGood: { alignment: "good" },
+    /**
+     * May play rogue fail cards, and wins alone after the third failed quest if he played two of them. Merlin and the
+     * other evil players do not know him, nor he them.
+     */
+    rogueEvil: { alignment: "evil" },
 } as const satisfies Record<string, { readonly alignment: Alignment }>
 
 /**
@@ -50,6 +61,7 @@ export type CharacterKey = keyof typeof CHARACTERS
 export const UNIQUE_CHARACTERS: readonly CharacterKey[] = [
     "merlin", "percival", "lancelotGood", "morgana", "assassin", "oberon", "mordred", "lancelotEvil",
     "cleric", "untrustworthyServant", "lunatic", "brute", "revealer", "trickster", "troublemaker",
+    "sorcererGood", "sorcererEvil", "rogueGood", "rogueEvil",
 ]
 
 /**

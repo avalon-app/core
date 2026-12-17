@@ -22,6 +22,8 @@ export type TeamView = {
     readonly leader: number
     readonly members: readonly number[]
     readonly excaliburHolder?: number
+    /** Who holds the watch token (rogue module), once the leader has given it. */
+    readonly watchTokenHolder?: number
     /** Who has voted so far (`true` = has voted). */
     readonly voted: readonly boolean[]
     /** Every player's vote — only once the vote has resolved. */
@@ -153,6 +155,7 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
                 leader: team.leader,
                 members: [...team.members],
                 ...(team.excaliburHolder !== undefined ? { excaliburHolder: team.excaliburHolder } : {}),
+                ...(team.watchTokenHolder !== undefined ? { watchTokenHolder: team.watchTokenHolder } : {}),
                 voted: team.votes.map(vote => vote !== null),
                 ...(team.approved !== undefined ? { votes: team.votes.map(vote => vote === true), approved: team.approved } : {}),
             })),

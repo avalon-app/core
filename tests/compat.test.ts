@@ -4,6 +4,7 @@ import {
 } from "../src"
 import fixture from "./fixtures/state-2.1.0.json"
 import fixture220 from "./fixtures/state-2.2.0.json"
+import fixture230 from "./fixtures/state-2.3.0.json"
 import { expectAvalonError } from "./helpers"
 
 // A 7-player game with Lady of the Lake and Excalibur, played and saved by 2.1.0 (state version 2).
@@ -70,6 +71,35 @@ describe("compatibility with 2.2.0", () => {
         expect(final.ladyOfTheLake!.uses.every(use => use.alignment !== undefined)).toBe(true)
         expect(final).not.toHaveProperty("loyaltyChecks")
         expect(getPlayerView(final, 3).ladyOfTheLake).toEqual(final.ladyOfTheLake)
+    })
+})
+
+describe("compatibility with 2.3.0", () => {
+    // An 8-player Big Box game (troublemaker, cleric, trickster) with the Lady of the Lake using loyalty cards and
+    // Excalibur, played and saved by the published 2.3.0 build.
+    const rule = fixture230.rule as Rule
+    const actions = fixture230.actions as GameAction[]
+    const midQuest = fixture230.midQuest as unknown as GameState
+    const final = fixture230.final as unknown as GameState
+
+    it("plays the same game from the same moves", () => {
+        const start = createGame(rule, { characters: rule.characters, firstLeader: 0 })
+        expect(replay(start, actions.slice(0, fixture230.midQuestAfter))).toEqual(midQuest)
+        expect(replay(start, actions)).toEqual(final)
+    })
+
+    it("carries on a game saved by 2.3.0 in the middle of a quest", () => {
+        expect(replay(midQuest, actions.slice(fixture230.midQuestAfter))).toEqual(final)
+    })
+
+    it("asks for no watch token and shows the same views", () => {
+        expect(actions.some(action => (action.type as string) === "giveWatchToken")).toBe(false)
+        expect(final.loyaltyChecks).toEqual([
+            { source: "ladyOfTheLake", viewer: 7, target: 2, shown: "evil" },
+            { source: "ladyOfTheLake", viewer: 2, target: 3, shown: "good" },
+        ])
+        expect(getPlayerView(midQuest, 2).loyaltyChecks).toEqual(final.loyaltyChecks!.slice(0, 1))
+        expect(getPlayerView(midQuest, 3).loyaltyChecks).toEqual([{ source: "ladyOfTheLake", viewer: 7, target: 2 }])
     })
 })
 

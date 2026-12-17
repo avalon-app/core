@@ -1,4 +1,5 @@
-import { Alignment } from './character';
+import { QuestCardKind } from './card';
+import { Alignment, CharacterKey } from './character';
 import { AvalonError } from './error';
 import { GameState, STATE_VERSION, WinReason } from './types';
 
@@ -77,9 +78,36 @@ export const startTeamBuilding = (draft: DraftState, questIndex: number, newQues
     }
 }
 
-export const endGame = (draft: DraftState, winner: Alignment, reason: WinReason) => {
+/** Each side's rogue, and the rogue card that is his. */
+const ROGUES: Record<Alignment, { readonly character: CharacterKey; readonly card: QuestCardKind }> = {
+    good: { character: "rogueGood", card: "rogueSuccess" },
+    evil: { character: "rogueEvil", card: "rogueFail" },
+}
+
+/**
+ * Whether the leader gives the watch token to the approved team of a quest: a rogue is in play, and it is not one of
+ * the first two quests of a game of five or six.
+ */
+export const usesWatchToken = (state: GameState, questIndex: number) => {
+    const { characters, numberOfPlayers } = state.rule
+    const rogueInPlay = characters.includes("rogueGood") || characters.includes("rogueEvil")
+    return rogueInPlay && !(numberOfPlayers <= 6 && questIndex < 2)
+}
+
+/**
+ * Ends the game. `soloWinner` is a rogue who won alone; otherwise, when the game was won after the fifth quest, the
+ * winning side's rogue only gets a partial victory (`partialWinner`).
+ */
+export const endGame = (draft: DraftState, winner: Alignment, reason: WinReason, soloWinner?: number) => {
+    const rogue = draft.characters.indexOf(ROGUES[winner].character)
+    const partialWinner = soloWinner === undefined && rogue !== -1 && draft.quests[4]?.result ? rogue : undefined
     draft.stage = "ended"
-    draft.result = { winner, reason }
+    draft.result = {
+        winner,
+        reason,
+        ...(soloWinner !== undefined ? { soloWinner } : {}),
+        ...(partialWinner !== undefined ? { partialWinner } : {}),
+    }
     // Cards and the Excalibur decision of an interrupted quest are never revealed.
     draft.quests.forEach(quest => {
         delete quest.pendingCards
@@ -97,10 +125,33 @@ export const canAssassinate = (state: GameState) => {
 }
 
 /**
- * Moves on after a quest resolved: reveals the revealer after the second failed quest, then ends the game, enters
- * the recruitment, assassination or Lady of the Lake phase, or starts the next quest.
+ * The rogue who wins alone with the quest that just resolved, if any: the quest is the third his side won, he played
+ * his rogue card on it, and he had played it on an earlier quest too.
+ */
+const findRogueSoloWinner = (draft: DraftState, questIndex: number): number | undefined => {
+    const quest = draft.quests[questIndex]
+    const side: Alignment = quest.status === "succeeded" ? "good" : "evil"
+    const { character, card } = ROGUES[side]
+    const rogue = draft.characters.indexOf(character)
+    const won = draft.quests.filter(other => other.status === quest.status).length
+    if (rogue === -1 || won !== 3 || !quest.result?.cards.includes(card)) {
+        return undefined
+    }
+    // Only this rogue may play his card, once per quest at most.
+    const played = draft.quests.filter(other => other.result?.cards.includes(card)).length
+    return played >= 2 ? rogue : undefined
+}
+
+/**
+ * Moves on after a quest resolved: a rogue's solo win ends the game at once; otherwise reveals the revealer after
+ * the second failed quest, then ends the game, enters the recruitment, assassination or Lady of the Lake phase, or
+ * starts the next quest.
  */
 export const afterQuestResolved = (draft: DraftState, questIndex: number) => {
+    const soloWinner = findRogueSoloWinner(draft, questIndex)
+    if (soloWinner !== undefined) {
+        return endGame(draft, draft.quests[questIndex].status === "succeeded" ? "good" : "evil", "rogueSoloWin", soloWinner)
+    }
     const succeeded = draft.quests.filter(quest => quest.status === "succeeded").length
     const failed = draft.quests.filter(quest => quest.status === "failed").length
     const revealer = draft.characters.indexOf("revealer")

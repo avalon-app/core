@@ -1,8 +1,8 @@
 import {
-    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getPendingActions, getPlayerView, getScore,
-    LancelotVariant, withCharacters
+    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getPendingActions, getPlayerView, getRogueTokens,
+    getScore, getWinners, LancelotVariant, withCharacters
 } from "../src"
-import { expectAvalonError, playCards, propose, rejectTeam, runQuest, setup, voteAll } from "./helpers"
+import { expectAvalonError, giveWatch, playCards, playKinds, propose, rejectTeam, runQuest, setup, voteAll } from "./helpers"
 
 // 7 players with Lancelot, leader 0:
 // 0 merlin, 1 percival, 2 loyalServant, 3 lancelotGood (good) · 4 morgana, 5 assassin, 6 lancelotEvil (evil)
@@ -268,5 +268,97 @@ describe("a full Big Box game with loyalty cards (2.3 characters)", () => {
             { source: "ladyOfTheLake", viewer: 7, target: 2, shown: "evil" },
             { source: "ladyOfTheLake", viewer: 2, target: 5, shown: "evil" },
         ])
+    })
+})
+
+describe("full Big Box games with sorcerers and rogues (2.4 modules)", () => {
+    // 10 players, leader 0, Excalibur:
+    // 0 merlin, 1 percival, 2 sorcererGood, 3 rogueGood, 4-5 loyalServant · 6 sorcererEvil, 7 morgana, 8 assassin, 9 rogueEvil
+    const ten = () => setup(withCharacters(createRule(10, { excalibur: true }), {
+        add: ["sorcererGood", "rogueGood", "sorcererEvil", "rogueEvil"],
+        remove: ["loyalServant", "loyalServant", "mordred", "oberon"],
+        sorcererEvilHidden: true,
+    }))
+
+    it("the good rogue wins alone", () => {
+        let state = ten()
+        expect(state.characters).toEqual(["merlin", "percival", "sorcererGood", "rogueGood", "loyalServant", "loyalServant", "sorcererEvil", "morgana", "assassin", "rogueEvil"])
+        // The hidden evil sorcerer knows his team, who do not know him; Merlin sees him, not the evil rogue.
+        expect(getPlayerView(state, 7).knownPlayers.map(known => known.seat)).toEqual([8])
+        expect(getPlayerView(state, 6).knownPlayers.map(known => known.seat)).toEqual([7, 8])
+        expect(getPlayerView(state, 0).knownPlayers.map(known => known.seat)).toEqual([6, 7, 8])
+
+        // Quest 1: the leader keeps the watch token; the good rogue plays his card.
+        state = voteAll(propose(state, [0, 3, 6], 3), true)
+        expect(getPendingActions(state)).toEqual([{ type: "giveWatchToken", players: [0] }])
+        state = giveWatch(state, 0)
+        expect(getPlayerView(state, 3).playableCards).toEqual(["success", "rogueSuccess"])
+        state = playKinds(state, { 3: "rogueSuccess" })
+        state = applyAction(state, { type: "useExcalibur", player: 3, target: null })
+        expect(state.quests[0].result).toMatchObject({ success: true, cards: ["success", "success", "rogueSuccess"] })
+
+        // Quest 2: the evil sorcerer's magic card fails a clean quest.
+        state = voteAll(propose(state, [1, 2, 4, 6], 2), true)
+        state = giveWatch(state, 6)
+        expect(getPlayerView(state, 6).playableCards).toEqual(["success", "magic"])
+        state = playKinds(state, { 6: "magic" })
+        state = applyAction(state, { type: "useExcalibur", player: 2, target: null })
+        expect(state.quests[1]).toMatchObject({ status: "failed", result: { failCount: 0, cards: ["success", "success", "success", "magic"] } })
+
+        // Quest 3: the good sorcerer's magic card reverses Morgana's fail.
+        state = voteAll(propose(state, [2, 4, 5, 7], 4), true)
+        state = giveWatch(state, 4)
+        state = playKinds(state, { 2: "magic", 7: "fail" })
+        state = applyAction(state, { type: "useExcalibur", player: 4, target: null })
+        expect(state.quests[2]).toMatchObject({ status: "succeeded", result: { failCount: 1 } })
+        expect(getScore(state)).toEqual({ succeeded: 2, failed: 1 })
+
+        // Quest 4: Excalibur cancels the evil sorcerer's magic card; the good rogue's second card wins it for him alone.
+        state = voteAll(propose(state, [0, 1, 3, 4, 6], 1), true)
+        state = giveWatch(state, 4)
+        state = playKinds(state, { 3: "rogueSuccess", 6: "magic" })
+        state = applyAction(state, { type: "useExcalibur", player: 1, target: 6 })
+        expect(state.quests[3]).toMatchObject({ status: "succeeded", result: { cards: ["success", "success", "success", "success", "rogueSuccess"] } })
+        expect(getRogueTokens(state)).toEqual({ rogueSuccess: 2, rogueFail: 0 })
+        expect(state.result).toEqual({ winner: "good", reason: "rogueSoloWin", soloWinner: 3 })
+        expect(getWinners(state)).toEqual([3])
+        expect(getPendingActions(state)).toEqual([])
+    })
+
+    it("the evil rogue wins alone", () => {
+        let state = ten()
+        const quest = (members: number[], holder: number, watch: number, cards = {}) => {
+            state = giveWatch(voteAll(propose(state, members, holder), true), watch)
+            state = playKinds(state, cards)
+            state = applyAction(state, { type: "useExcalibur", player: holder, target: null })
+        }
+        quest([0, 1, 9], 1, 0, { 9: "rogueFail" })
+        quest([1, 2, 4, 5], 2, 1)
+        quest([2, 4, 5, 9], 4, 9, { 9: "fail" })
+        // Watched, the evil rogue had to play a plain fail: one rogue token only.
+        expect(getRogueTokens(state)).toEqual({ rogueSuccess: 0, rogueFail: 1 })
+        expect(getScore(state)).toEqual({ succeeded: 1, failed: 2 })
+        quest([3, 4, 5, 7, 9], 4, 3, { 7: "fail", 9: "rogueFail" })
+        expect(state.result).toEqual({ winner: "evil", reason: "rogueSoloWin", soloWinner: 9 })
+        expect(getWinners(state)).toEqual([9])
+    })
+
+    it("good wins after the fifth quest, a partial victory for the good rogue", () => {
+        let state = ten()
+        const quest = (members: number[], holder: number, cards = {}) => {
+            state = giveWatch(voteAll(propose(state, members, holder), true), members[0])
+            state = playKinds(state, cards)
+            state = applyAction(state, { type: "useExcalibur", player: holder, target: null })
+        }
+        quest([0, 1, 4], 1)
+        quest([1, 2, 4, 7], 2, { 7: "fail" })
+        quest([2, 4, 5, 9], 4, { 9: "rogueFail" })
+        quest([0, 1, 4, 5, 2], 1)
+        expect(getScore(state)).toEqual({ succeeded: 2, failed: 2 })
+        quest([0, 1, 3, 4, 5], 1, { 3: "rogueSuccess" })
+        expect(state.stage).toBe("assassination")
+        state = applyAction(state, { type: "assassinate", player: 8, target: 2 })
+        expect(state.result).toEqual({ winner: "good", reason: "assassinationMissed", partialWinner: 3 })
+        expect(getWinners(state)).toEqual([0, 1, 2, 3, 4, 5])
     })
 })

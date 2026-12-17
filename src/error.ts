@@ -23,6 +23,8 @@ export type AvalonErrorCode =
     | "GOOD_MUST_SUCCEED"
     | "INVALID_QUEST_CARD"
     | "CARD_NOT_PLAYABLE"
+    // Watch token (rogue module)
+    | "INVALID_WATCH_TOKEN_TARGET"
     // Excalibur
     | "EXCALIBUR_DISABLED"
     | "EXCALIBUR_HOLDER_REQUIRED"

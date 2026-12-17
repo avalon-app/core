@@ -16,6 +16,8 @@ export const STATE_VERSION = 3
  *
  * - `teamBuilding`: the leader proposes a team (`proposeTeam`).
  * - `teamVote`: every player votes on the proposed team (`voteTeam`).
+ * - `watch`: the team was approved and a rogue is in play; the leader gives the watch token to a team member
+ *   (`giveWatchToken`). Skipped on the first two quests of a game of five or six.
  * - `quest`: every team member plays a quest card (`playQuestCard`). The Excalibur holder may already make
  *   their decision (`useExcalibur`); it stays secret until the quest resolves.
  * - `excalibur`: every card is in but the Excalibur holder has not decided yet (`useExcalibur`).
@@ -28,7 +30,7 @@ export const STATE_VERSION = 3
  *   (`assassinate`).
  * - `ended`: see `GameState.result`.
  */
-export type Stage = "teamBuilding" | "teamVote" | "quest" | "excalibur" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
+export type Stage = "teamBuilding" | "teamVote" | "watch" | "quest" | "excalibur" | "ladyOfTheLake" | "loyalty" | "recruitment" | "assassination" | "ended"
 
 /**
  * A proposed team and the vote on it.
@@ -37,6 +39,11 @@ export type Team = {
     readonly leader: number
     readonly members: readonly number[]
     readonly excaliburHolder?: number
+    /**
+     * The team member the leader gave the watch token to (rogue module), once the team is approved. A rogue holding it
+     * may not play his rogue card on this quest. Public.
+     */
+    readonly watchTokenHolder?: number
     /** One entry per seat: `true` approve, `false` reject, `null` not voted yet. Secret until the vote resolves. */
     readonly votes: readonly (boolean | null)[]
     /** Set once every player has voted. */
@@ -166,10 +173,23 @@ export type WinReason =
     | "assassinationMissed"
     /** Good won three quests and there is nobody to assassinate (no Merlin in play). */
     | "threeQuestsSucceeded"
+    /**
+     * A rogue played his rogue card on the third quest his side won, and on an earlier quest too: he wins alone, with
+     * no assassination (`GameResult.soloWinner`).
+     */
+    | "rogueSoloWin"
 
 export type GameResult = {
+    /** The side that won; for `rogueSoloWin` the rogue's side, although only the rogue wins (see `getWinners`). */
     readonly winner: Alignment
     readonly reason: WinReason
+    /** The rogue who won alone (`rogueSoloWin`). Everyone else lost, his own side included. */
+    readonly soloWinner?: number
+    /**
+     * The winning side's rogue, when his side won after the fifth quest without his own win: a partial victory for
+     * him (he still counts among the winners).
+     */
+    readonly partialWinner?: number
 }
 
 /**
@@ -214,6 +234,8 @@ export type GameState = {
 export type GameAction =
     | { readonly type: "proposeTeam"; readonly player: number; readonly members: readonly number[]; readonly excaliburHolder?: number }
     | { readonly type: "voteTeam"; readonly player: number; readonly approve: boolean }
+    /** The leader gives the watch token to a member of the approved team (rogue module). */
+    | { readonly type: "giveWatchToken"; readonly player: number; readonly target: number }
     /**
      * Give `card`. The 2.x form `success: boolean` is still accepted and means `"success"` / `"fail"`; when both are
      * given they must agree.

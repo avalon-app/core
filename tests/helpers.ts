@@ -1,4 +1,4 @@
-import { applyAction, AvalonErrorCode, createGame, GameState, getCurrentTeam, isAvalonError, Rule } from "../src"
+import { applyAction, AvalonErrorCode, createGame, GameState, getCurrentTeam, isAvalonError, QuestCardKind, Rule } from "../src"
 
 /**
  * A small seeded PRNG (mulberry32) for reproducible games.
@@ -43,3 +43,22 @@ export const runQuest = (state: GameState, members: number[], fails: number[] = 
 
 /** Proposes `members` and rejects the team. */
 export const rejectTeam = (state: GameState, members: number[]) => voteAll(propose(state, members), false)
+
+/** Every member of the current team plays a card: the one given for their seat, or a success. */
+export const playKinds = (state: GameState, cards: Record<number, QuestCardKind> = {}) =>
+    getCurrentTeam(state)!.members.reduce((next, player) => applyAction(next, { type: "playQuestCard", player, card: cards[player] ?? "success" }), state)
+
+/** The leader gives the watch token to `target`. */
+export const giveWatch = (state: GameState, target: number) => applyAction(state, { type: "giveWatchToken", player: state.leader, target })
+
+/**
+ * Proposes `members`, approves the team, gives the watch token when the game asks for it (to `watch`, or the last
+ * member) and plays the cards (see `playKinds`).
+ */
+export const runQuestWith = (state: GameState, members: number[], cards: Record<number, QuestCardKind> = {}, watch?: number) => {
+    let next = voteAll(propose(state, members), true)
+    if (next.stage === "watch") {
+        next = giveWatch(next, watch ?? members[members.length - 1])
+    }
+    return playKinds(next, cards)
+}

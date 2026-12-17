@@ -52,13 +52,10 @@ export const tallyQuestCards = (cards: readonly QuestCardKind[], failsRequired: 
 }
 
 /**
- * The card Excalibur turns a card into.
+ * The card Excalibur turns a card into: the target swaps it for a standard card that counts the other way. A card
+ * that counts as a success (rogue success and good message included) becomes a `fail`, one that counts as a fail
+ * becomes a `success`, and a `magic` card becomes a `success`, which cancels its reversal.
  */
 export const switchQuestCard = (card: QuestCardKind): QuestCardKind => {
-    switch (card) {
-        case "success": return "fail"
-        case "fail": return "success"
-        // The other kinds come with the rogue, sorcerer and messenger modules, which define how Excalibur treats them.
-        default: return card
-    }
+    return QUEST_CARDS[card].counts === "success" ? "fail" : "success"
 }

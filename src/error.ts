@@ -7,6 +7,7 @@ export type AvalonErrorCode =
     | "UNSUPPORTED_PLAYER_COUNT"
     | "INVALID_CHARACTERS"
     | "INVALID_FIRST_LEADER"
+    | "INVALID_PLOT_DECK"
     // State and actions
     | "INVALID_STATE"
     | "UNKNOWN_ACTION"
@@ -32,6 +33,10 @@ export type AvalonErrorCode =
     | "INVALID_EXCALIBUR_TARGET"
     // Ambush
     | "INVALID_AMBUSH_TARGET"
+    // Plot cards
+    | "INVALID_PLOT_CARD"
+    | "INVALID_PLOT_TARGET"
+    | "PLOT_CARD_REQUIRED"
     // Lady of the Lake
     | "INVALID_LADY_OF_THE_LAKE_TARGET"
     // Loyalty checks

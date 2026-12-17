@@ -2,7 +2,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色、术士、盗贼和信使模块、设伏，以及刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
+一个与框架无关的 TypeScript《抵抗组织：阿瓦隆》游戏引擎。它负责发身份、组队、投票、任务、湖中仙女（经典或忠诚卡）、王者之剑、兰斯洛特变体、大盒版角色、术士、盗贼和信使模块、设伏、剧情牌，以及刺杀，判定胜负，并且只告诉每位玩家他有权知道的信息。UI 与网络层完全由你决定。
 
 - **包名**：`@avalon-app/core`
 - **许可证**：MIT
@@ -21,10 +21,10 @@ pnpm add @avalon-app/core
 - **5–12 人规则预设**（11、12 人仅支持兰斯洛特规则），并可校验手写规则。
 - **纯函数、不可变的 reducer**：`applyAction(state, action)` 返回新状态；非法操作抛出 `AvalonError`，不改动任何状态。
 - **自包含、可 JSON 序列化的状态**：对局自带一份规则副本，可直接存储、网络传输与恢复。
-- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、被查验阵营的人、刺客），只能出其角色允许的任务牌（`getPlayableCards`），也只能出能出的忠诚卡（`getShowableLoyalty`）。
-- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女、王者之剑和设伏的私密结果。
-- **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、设伏（大盒版的 trapper 模块）、三种兰斯洛特变体、提前刺杀。
-- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎）；以及术士、盗贼、信使三个模块（魔法牌；盗贼牌、监视标记和盗贼单独获胜；信件牌、第 5 个任务的信使援助和刺杀信使）。用 `withCharacters` 放进预设。剧情牌在后续版本加入。
+- **规则由引擎强制执行**：每个操作都带上执行者座位，引擎校验该座位此刻是否有权行动（队长、投票者、队员、王者之剑/湖中仙女持有者、被查验阵营的人、被问到要不要用剧情牌的人、刺客），只能出其角色允许的任务牌（`getPlayableCards`），也只能出能出的忠诚卡（`getShowableLoyalty`）。
+- **按玩家投影的视图**：`getPlayerView(state, seat)` 隐藏他人身份、进行中的投票、任务牌归属、别人之间出示的忠诚卡，以及湖中仙女、王者之剑、设伏和剧情牌「伏击」的私密结果。
+- **可选模块**：湖中仙女（经典，或用大盒版的忠诚卡）、王者之剑、设伏（大盒版的 trapper 模块）、剧情牌、三种兰斯洛特变体、提前刺杀。
+- **大盒版角色**：可以单独加入的 7 个角色全部支持——牧师、不可信的仆人（含招揽阶段）、疯子、莽夫、揭示者、诡术师和捣蛋鬼（被查验阵营时可以 / 必须说谎）；以及术士、盗贼、信使三个模块（魔法牌；盗贼牌、监视标记和盗贼单独获胜；信件牌、第 5 个任务的信使援助和刺杀信使）。用 `withCharacters` 放进预设。
 - **可注入随机源**：默认不可预测（Web Crypto），测试与回放可使用带种子的随机源。
 
 ## 快速开始
@@ -79,13 +79,15 @@ function onPlayerMove(seat: number, move: GameAction) {
 | 阶段 | 等待的操作 | 谁来操作 |
 | --- | --- | --- |
 | `teamBuilding` | `proposeTeam` | 队长 |
+| `plotDeal` | `givePlotCard` | 队长，开了 `rule.plotCards` 时每个任务开始时（见[剧情牌](#剧情牌)） |
+| `plotWindow` | `usePlot` / `passPlot` | 被问到要不要用剧情牌的那一个人（`getPlotWindow`） |
 | `teamVote` | `voteTeam` | 每位玩家各一次 |
 | `watch` | `giveWatchToken` | 队长，组队通过后、有盗贼在场时（5～6 人局前两个任务不用） |
 | `quest` | `playQuestCard`（以及提前的 `useExcalibur`） | 每位队员各一次（持剑人此时即可做决定） |
 | `excalibur` | `useExcalibur` | 王者之剑持有者，仅当最后一张牌打出时他还没做决定 |
 | `ambush` | `ambush` | 队长，开了 `rule.ambush` 时，牌出齐、王者之剑用过之后 |
 | `ladyOfTheLake` | `useLadyOfTheLake` | 湖中仙女持有者 |
-| `loyalty` | `showLoyalty` | 被查验阵营的人（忠诚卡模式下湖中仙女查的人） |
+| `loyalty` | `showLoyalty` | 被查验阵营的人（忠诚卡模式下湖中仙女查的人，或立即生效的剧情牌要他出忠诚卡的人） |
 | `recruitment` | `recruit` | 刺客（仅当不可信的仆人在场） |
 | `assassination` | `assassinate` | 刺客，或被招揽后的不可信的仆人：刺梅林，或刺两个蓝方信使 |
 | `ended` | — | 见 `state.result` |
@@ -101,6 +103,8 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
       其他情况 ─►（第 2–4 个任务后进入 ladyOfTheLake（─► loyalty））─► 下一个任务、下一任队长 ─► teamBuilding
 ```
 
+开了剧情牌时，`plotDeal` 和 `plotWindow` 插在这些阶段前后，位置见[剧情牌](#剧情牌)。
+
 `getPendingActions(state)` 会列出当前等待的操作以及可以执行的座位。
 
 ## 操作
@@ -115,6 +119,9 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `playQuestCard` | `card` | 该座位能出的一张牌（见[任务牌](#任务牌)）。2.x 的写法 `success: true / false` 照样可用，等同于 `"success"` / `"fail"`。 |
 | `useExcalibur` | `target`（座位或 `null`） | 持剑人翻转另一名队员的牌，传 `null` 表示放弃。可以在 `quest` 阶段、队员出牌的同时提前决定：决定会保密，并在最后一张牌打出时生效，跳过 `excalibur` 阶段。 |
 | `ambush` | `target` | 队长把一名队员（可以是自己）的牌抽出来自己看，这张不计入结果。见[信使和设伏](#信使和设伏)。 |
+| `givePlotCard` | `card`、`target` | 队长把摸到的一张剧情牌（`plot.drawn`）发给别人，先发哪张随他。见[剧情牌](#剧情牌)。 |
+| `usePlot` | `card`、`target?`、`targetCard?` | 被问到的人用这个窗口的牌。除 `leadToVictory`、`kingReturns` 外都要传 `target`（`getPlotTargets`）；`targetCard` 是 `restoreYourHonor` 要拿走的那张。 |
+| `passPlot` | — | 被问到的人这次不用；`showYourStrength`、`showYourTrueNature` 不能不用。 |
 | `useLadyOfTheLake` | `target` | 不能是持有者本人或曾经的持有者；被查验者成为下一任持有者——忠诚卡模式下在他出完忠诚卡（`showLoyalty`）之后。 |
 | `showLoyalty` | `shown`（`"good"` / `"evil"`） | 被查验的人出一张忠诚卡，必须是 `getShowableLoyalty` 里的一张（见[查验阵营](#查验阵营)）。 |
 | `recruit` | `target` | 刺客猜谁是不可信的仆人。猜对了，他变成坏人，并代替刺客去刺杀。 |
@@ -127,7 +134,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `getPendingActions(state)` | 当前等待的操作及可执行的座位。 |
 | `getPlayerView(state, seat?)` | 某个座位（或观众）有权知道的信息。 |
 | `getCurrentQuest(state)` / `getCurrentQuestIndex(state)` | 正在进行的任务（无则为 `undefined` / `-1`）。 |
-| `getCurrentTeam(state)` | 正在投票、等监视标记或正在执行任务的队伍（包括王者之剑和设伏的时候）。 |
+| `getCurrentTeam(state)` | 正在投票、等监视标记或正在执行任务的队伍（包括王者之剑、设伏，以及王者归来、抓到你了、伏击这几个剧情牌窗口）。 |
 | `getScore(state)` | `{ succeeded, failed }`。 |
 | `getAlignment(state, seat)` | 该座位当前的阵营（兰斯洛特可能转换；被招揽的不可信的仆人算坏人）。 |
 | `areLancelotsSwitched(state)` | 两位兰斯洛特当前是否处于转换状态。 |
@@ -137,6 +144,10 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `getRogueTokens(stateOrView)` | `{ rogueSuccess, rogueFail }`：亮出过两种盗贼牌的任务各有几个。也可以传 `PlayerView`。 |
 | `getMessageTokens(stateOrView)` | `{ goodMessage, evilMessage }`：任务结果里两种信件牌各有几张。也可以传 `PlayerView`。 |
 | `getLadyOfTheLakeMode(rule)` | `"classic"`、`"loyalty"`，没有湖中仙女时为 `undefined`；`true` 按 `"classic"` 算。 |
+| `getPlotWindow(stateOrView)` | 正在问的剧情牌窗口：`{ card, player, next, required }`；不在 `plotWindow` 时为 `undefined`。 |
+| `getUsablePlotCards(state, seat)` | 这个座位此刻能用的剧情牌：轮到他时就是窗口的那张。 |
+| `getPlotTargets(state, seat, card)` | 这个座位此刻用这张剧情牌能选的座位。引擎按同一份列表校验 `usePlot`。 |
+| `getPlotDeck(numberOfPlayers)` / `getPlotDrawCount(numberOfPlayers)` | 这局用的剧情牌（7 或 15 张），以及队长每个任务摸几张（1、2 或 3）。 |
 | `getLegacyQuestCards(result)` | 把任务结果的牌按 2.x 的布尔值读出来（见[从 2.1 升级](#从-21-升级)）。 |
 | `getSeatsOf(state, character)` / `getAssassinSeat(state)` | 座位查询。不可信的仆人被招揽后，`getAssassinSeat` 返回他的座位。 |
 
@@ -150,6 +161,7 @@ teamBuilding ─► teamVote ─┬─ 通过 ─►（watch）─► quest ─�
 | `ladyOfTheLake` | `false` | 湖中仙女，在第 2、3、4 个任务后使用，初始由首任队长右手边的玩家持有。`true` 或 `"classic"`：持有者直接得知目标的阵营。`"loyalty"`：改由目标出一张忠诚卡（见[查验阵营](#查验阵营)）；有诡术师或捣蛋鬼时必须用这个。 |
 | `excalibur` | `false` | 王者之剑。 |
 | `ambush` | `false` | 设伏（8 人以上）：每队多派一人，队长抽走一张牌（见[信使和设伏](#信使和设伏)）。 |
+| `plotCards` | `false` | 剧情牌（5 人以上，见[剧情牌](#剧情牌)）。 |
 | `allowEarlyAssassination` | `false` | 刺客可在任意时刻刺杀，而不仅限于好人完成 3 个任务之后。 |
 
 `getSupportedPlayerCounts({ lancelot? })` 列出所有预设人数。要自定义规则，展开后修改再传给 `createGame`，它会做校验（也可单独调用 `validateRule`）：
@@ -164,6 +176,7 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `assassin` | 执行刺杀的坏人角色（10 人兰斯洛特预设中是莫甘娜）。 |
 | `quests` | 5 个 `{ teamSize, failsRequired }`。开了 `ambush` 时，对局里的任务（`state.quests[i].teamSize`）比这里多一人。 |
 | `ambush` | 可选；`true` 开启设伏。不到 8 人时 `validateRule` 拒绝（`details.reason` 为 `"ambushPlayerCount"`）。 |
+| `plotCards` | 可选；`true` 开启剧情牌。不到 5 人时 `validateRule` 拒绝（`details.reason` 为 `"plotCardsPlayerCount"`）。 |
 | `teamProposalLimit` | `{ scope: "quest", max: 5 }` 为经典规则：同一任务中第 5 次组队被否决则坏人胜。`scope: "game"` 按整局累计组队次数。 |
 | `visibility` | 开局时各角色能看到谁（见下文）。 |
 
@@ -244,6 +257,28 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 
 **设伏**（`rule.ambush`，规则书的 trapper 模块，8 人以上）：每队比 `rule.quests` 多派一人。牌出齐、王者之剑用过之后进入 `ambush` 阶段，队长抽走一名队员（可以是自己）的牌（`ambush` 传 `target`）。这张牌完全不算：不进 `result.cards`，抽走的魔法牌不反转，信件、盗贼牌不记标记。抽的是谁的牌所有人都知道（`result.ambush.target`）；牌面只有这个任务的队长看得到（`result.ambush.card`，王者之剑换过的话是换过的那张）。
 
+### 剧情牌
+
+`rule.plotCards`（5 人以上）。剧情牌是公开的：`plot.hands` 列出每个座位手里的牌，状态和每个人的视图里都有；只有牌堆的顺序保密。每个任务开始时队长摸 `getPlotDrawCount(n)` 张——5～6 人 1 张，7～8 人 2 张，9 人以上 3 张——一张张发给别人，先后随他（`plotDeal`、`givePlotCard`）。5～6 人用 7 张，7 人起全部 15 张（`getPlotDeck`、`PLOT_CARDS`），5 个任务摸不完。
+
+| 牌 | 张数（5～6 / 7+） | 时机 | 效果 |
+| --- | --- | --- | --- |
+| `areYouTheOne`（是你吗） | 0 / 2 | 拿到就结算 | 拿到的人可以查左右一个邻座，邻座给他看一张忠诚卡。 |
+| `showYourStrength`（亮出实力） | 0 / 1 | 拿到就结算 | 队长必须挑一个别人，给他看一张忠诚卡。 |
+| `showYourTrueNature`（显露本性） | 0 / 1 | 拿到就结算 | 拿到的人必须挑一个别人（可以是队长），给他看一张忠诚卡。 |
+| `leadToVictory`（引领胜利） | 2 / 2 | 队长动作之前 | 持有人当队长。下一次投票之前不能再用第二张。 |
+| `kingReturns`（王者归来） | 1 / 3 | 队伍通过之后 | 持有人否决这一车：`approved` 变成 `false`，`rejectedBy` 记持有人，算一次否决（计入否决上限）。 |
+| `weFoundYou`（抓到你了） | 0 / 1 | 队员出牌之前 | 另一名队员的牌正面朝上出：一出就公开（`revealed`），王者之剑不能换。 |
+| `ambush`（伏击） | 2 / 2 | 牌出齐、王者之剑用过之后 | 持有人看另一名队员扣着的牌（`seen`，只给他）；同一个任务里每张牌最多被看一次。 |
+| `restoreYourHonor`（重拾荣誉） | 1 / 1 | 发完牌之后 | 持有人从别人手里拿走一张剧情牌（`targetCard`）。 |
+| `charge`（冲锋） | 1 / 2 | 整局有效 | 持有人投票时先亮票。引擎只记谁持有，投票顺序由 app 负责。 |
+
+一个队长回合依次是：引领胜利窗口；只在任务开始时，发牌（每张立即牌结算完才发下一张），然后是重拾荣誉窗口；然后 `teamBuilding`。投票通过后：王者归来窗口、`watch`、抓到你了窗口、`quest`、`excalibur`、伏击窗口、`ambush`（`rule.ambush`），然后结算。被投票否决或被王者归来否决的队伍，换下一任队长，开始新的回合，不发牌。所以开了剧情牌的局从 `plotDeal` 开始，不是 `teamBuilding`。
+
+窗口（`plotWindow`、`getPlotWindow`）只问此刻能用这张牌的持有人，从队长开始顺时针一个一个问；每人一次，回答 `usePlot` 或 `passPlot`。`pendingActions` 只列正在问的那个人，没人能用的窗口直接跳过。立即牌为结算它的人开一个窗口；`showYourStrength`、`showYourTrueNature` 是 `required`（`passPlot` 会抛 `PLOT_CARD_REQUIRED`）。它们的查验走 `loyalty` 阶段，`source` 是牌名。引擎没有计时：玩家超时由服务端替他回答，出 `passPlot`，必须用的牌就从 `getPlotTargets` 里挑一个座位。
+
+`plot.events` 记下每次摸牌、发牌、用牌，带任务和队伍的下标（`PlotEvent`），用来复盘。
+
 ### 任务牌
 
 任务牌按种类记录（`QuestCardKind`），每种怎么算见 `QUEST_CARDS`：
@@ -290,6 +325,7 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 - 盗贼单独获胜、部分胜利时，`result` 带上 `soloWinner`、`partialWinner`。
 - 任务结果里的信件（`getMessageTokens(view)`）、任务的 `result.messengerAid` 和 `messengerAssassination` 是公开的；谁出了蓝方信件不公开，蓝方信使各自有 `goodMessagesLeft`。
 - 设伏抽的是谁的牌（`result.ambush.target`）是公开的；牌面（`result.ambush.card`）只给这个任务的队长。
+- 剧情牌（`plot`）是公开的：每个人的手牌、摸了还没发的牌、弃牌、正在问的窗口和每个事件。牌堆只给 `deckCount`；伏击看到的牌（`seen`）终局前只给用牌的人。`usablePlotCards` 列出看的人此刻能用的剧情牌；被王者归来否决的队伍带 `rejectedBy`。
 
 不传 `seat` 即为观众视图。
 
@@ -301,7 +337,8 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 | --- | --- |
 | `characters` | 按座位指定身份，必须是 `rule.characters` 的一个排列。 |
 | `firstLeader` | 首任队长的座位。 |
-| `random` | 返回 `[0, 1)` 的 `() => number`，用于发身份、选首任队长和洗兰斯洛特牌。默认使用 Web Crypto（不可用时回退到 `Math.random`）。传入带种子的随机源即可复现对局。 |
+| `plotDeck` | 剧情牌堆，从顶上开始（`rule.plotCards`）；必须是 `getPlotDeck(numberOfPlayers)` 的一个排列。 |
+| `random` | 返回 `[0, 1)` 的 `() => number`，用于发身份、选首任队长、洗兰斯洛特牌和剧情牌。默认使用 Web Crypto（不可用时回退到 `Math.random`）。传入带种子的随机源即可复现对局。 |
 
 ## 错误处理
 
@@ -313,6 +350,7 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 | `UNSUPPORTED_PLAYER_COUNT` | `createRule` 没有该人数 / 兰斯洛特组合的预设。 |
 | `INVALID_CHARACTERS` | `createGame` 的 `characters` 不是 `rule.characters` 的排列。 |
 | `INVALID_FIRST_LEADER` | `createGame` 的 `firstLeader` 不是合法座位。 |
+| `INVALID_PLOT_DECK` | `createGame` 的 `plotDeck` 不是 `getPlotDeck(numberOfPlayers)` 的排列，或者没开剧情牌却传了。 |
 | `INVALID_STATE` | 状态缺失，或其版本既不是 `STATE_VERSION` 也不是 2。 |
 | `UNKNOWN_ACTION` | 未知的操作 `type`。 |
 | `INVALID_STAGE` | 当前阶段不允许该操作（`details.expected`、`details.actual`）。 |
@@ -330,13 +368,34 @@ withCharacters(createRule(8), { add: ["messengerSenior", "messengerJunior", "mes
 | `EXCALIBUR_DISABLED` | 未启用王者之剑的对局中指定了持剑人，或发送了 `useExcalibur`。 |
 | `EXCALIBUR_HOLDER_REQUIRED` | 启用了王者之剑，但提名时没有指定持剑人。 |
 | `INVALID_EXCALIBUR_HOLDER` | 持剑人不是队员，或是队长本人。 |
-| `INVALID_EXCALIBUR_TARGET` | 目标不是另一名队员。 |
+| `INVALID_EXCALIBUR_TARGET` | 目标不是另一名队员，或者他因为「抓到你了」正面朝上出牌（`details.reason` 为 `"faceUp"`）。 |
 | `INVALID_AMBUSH_TARGET` | 设伏的目标不是这支队伍的队员。 |
+| `INVALID_PLOT_CARD` | 队长发的牌不是他摸到的，或者 `usePlot` 的牌不是这个窗口的牌（`details.reason`）。 |
+| `INVALID_PLOT_TARGET` | 剧情牌发给了队长自己，或者用在 `getPlotTargets` 没列出的座位上，或者 `targetCard` 不在对方手里（`details.reason`）。 |
+| `PLOT_CARD_REQUIRED` | 必须用的牌出了 `passPlot`。 |
 | `INVALID_LADY_OF_THE_LAKE_TARGET` | 目标不是合法座位，或是持有者本人 / 曾经的持有者。 |
 | `INVALID_LOYALTY_CARD` | `shown` 不是 `"good"` 或 `"evil"`。 |
 | `LOYALTY_CARD_NOT_SHOWABLE` | 该座位不能出这张忠诚卡（`details.showable`）。 |
 | `INVALID_RECRUITMENT_TARGET` | 目标不是合法座位，或是刺客本人。 |
 | `INVALID_ASSASSINATION_TARGET` | 目标不是合法座位，或是刺客本人；或者 `targets` 不是刺客以外的两个不同座位、和 `target` 一起给了、局里没有信使（见 `details.reason`）。 |
+
+## 从 2.5 升级
+
+2.5（及更早）保存的对局和规则照常继续：`STATE_VERSION` 仍是 3，新字段都是可选的。新增的内容如下，穷举写法的代码可能要补分支：
+
+| 位置 | 2.6 |
+| --- | --- |
+| `Rule`、`RuleOptions` | `plotCards?` |
+| `CreateGameOptions` | `plotDeck?` |
+| `Stage`、`GameAction` | 阶段 `plotDeal`、`plotWindow`；操作 `givePlotCard`、`usePlot`、`passPlot` |
+| `GameState`、`PlayerView` | `plot?`（`PlotState` / `PlotView`）；`PlayerView.usablePlotCards?` |
+| `Team`、`TeamView` | `rejectedBy?` |
+| `LoyaltyCheckSource` | `areYouTheOne`、`showYourStrength`、`showYourTrueNature` |
+| 剧情牌 | `PlotCardKind`、`PlotCardTiming`、`PLOT_CARDS`、`isPlotCardKind`、`getPlotDeck`、`getPlotDrawCount`；类型 `PlotWindow`、`PlotEvent`、`PlotUse` |
+| 查询 | `getPlotWindow`、`getUsablePlotCards`、`getPlotTargets`；`getCurrentTeam` 在王者归来、抓到你了、伏击窗口里也有值 |
+| 错误 | `INVALID_PLOT_DECK`、`INVALID_PLOT_CARD`、`INVALID_PLOT_TARGET`、`PLOT_CARD_REQUIRED`；`INVALID_EXCALIBUR_TARGET` 的原因 `faceUp`；`INVALID_RULE` 的原因 `plotCardsPlayerCount` |
+
+被王者归来否决的队伍 `approved` 是 `false`，哪怕多数票是赞成。
 
 ## 从 2.4 升级
 
@@ -447,6 +506,7 @@ src/
   rule.ts       # 预设、createRule、withCharacters、validateRule、可见性规则
   character.ts  # 角色目录
   card.ts       # 任务牌种类和计数方式
+  plot.ts       # 剧情牌种类、牌堆和剧情牌窗口
   game.ts       # createGame
   actions.ts    # applyAction：所有操作及其校验
   selectors.ts  # 只读查询

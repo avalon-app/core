@@ -1,7 +1,8 @@
 import { QUEST_CARDS, QuestCardKind } from './card';
 import { Alignment, CHARACTERS, CharacterKey, isLancelot } from './character';
 import { assertSeat, oppositeAlignment } from './internal';
-import { GameState, PendingAction, Quest, QuestResult, Team } from './types';
+import { getPlotTargetsFor, isTeamPlotWindow, PlotCardKind, readPlotWindow } from './plot';
+import { GameState, PendingAction, PlotWindow, Quest, QuestResult, Stage, Team } from './types';
 
 /**
  * Index of the quest being played, or -1 between quests (Lady of the Lake), during the assassination or after the game.
@@ -20,11 +21,11 @@ export const getCurrentQuest = (state: GameState): Quest | undefined => {
 const TEAM_STAGES: readonly GameState["stage"][] = ["teamVote", "watch", "quest", "excalibur", "ambush"]
 
 /**
- * The team being voted on, receiving the watch token or carrying out the quest (Excalibur and the ambush included).
- * Undefined while the leader is still choosing.
+ * The team being voted on, receiving the watch token or carrying out the quest (Excalibur, the ambush and the plot
+ * windows about it included: `kingReturns`, `weFoundYou`, `ambush`). Undefined while the leader is still choosing.
  */
 export const getCurrentTeam = (state: GameState): Team | undefined => {
-    if (!TEAM_STAGES.includes(state.stage)) {
+    if (!TEAM_STAGES.includes(state.stage) && !isTeamPlotWindow(state)) {
         return undefined
     }
     const quest = getCurrentQuest(state)
@@ -240,6 +241,44 @@ export const getMessageTokens = (game: QuestResults): { readonly goodMessage: nu
 }
 
 /**
+ * The plot window being asked (plot cards, `plotWindow` stage), from a state or a player view: which card, whose turn,
+ * who is still to be asked. Undefined in every other stage.
+ */
+export const getPlotWindow = (game: { readonly stage: Stage; readonly plot?: { readonly window?: PlotWindow } }): PlotWindow | undefined => {
+    return readPlotWindow(game)
+}
+
+/**
+ * The plot cards a seat may use now (`usePlot`): the window's card when it is that seat's turn, else nothing. Giving
+ * out drawn cards during `plotDeal` is `givePlotCard`, not listed here.
+ *
+ * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
+ */
+export const getUsablePlotCards = (state: GameState, seat: number): PlotCardKind[] => {
+    assertSeat(state, seat)
+    const window = readPlotWindow(state)
+    return window && window.player === seat ? [window.card] : []
+}
+
+/**
+ * The seats a seat may target with a plot card now, in seat order; empty unless the card is usable now
+ * (`getUsablePlotCards`), and for `leadToVictory` and `kingReturns`, which take no target.
+ *
+ * - `areYouTheOne`: the two neighbours. `showYourStrength`, `showYourTrueNature`: anyone else.
+ * - `weFoundYou`: another team member not already playing face up. `ambush`: another team member whose card is face
+ *   down and has not been looked at on this quest.
+ * - `restoreYourHonor`: anyone else holding a plot card (any of their cards may be taken).
+ *
+ * @throws {AvalonError} `INVALID_PLAYER` for an invalid seat.
+ */
+export const getPlotTargets = (state: GameState, seat: number, card: PlotCardKind): number[] => {
+    if (!getUsablePlotCards(state, seat).includes(card)) {
+        return []
+    }
+    return getPlotTargetsFor(state, seat, card)
+}
+
+/**
  * The seats that won, in seat order; empty until the game has ended. Usually every seat whose final alignment is the
  * winner (Lancelots as switched, a recruited untrustworthy servant evil). After a rogue's solo win, only the rogue
  * (`result.soloWinner`): his own side lost too. A rogue with a partial victory (`result.partialWinner`) is included.
@@ -271,6 +310,19 @@ export const getPendingActions = (state: GameState): PendingAction[] => {
         case "teamBuilding":
             pending.push({ type: "proposeTeam", players: [state.leader] })
             break
+        case "plotDeal":
+            pending.push({ type: "givePlotCard", players: [state.leader] })
+            break
+        case "plotWindow": {
+            const window = readPlotWindow(state)
+            if (window) {
+                pending.push({ type: "usePlot", players: [window.player] })
+                if (!window.required) {
+                    pending.push({ type: "passPlot", players: [window.player] })
+                }
+            }
+            break
+        }
         case "teamVote":
             if (team) {
                 pending.push({ type: "voteTeam", players: team.votes.flatMap((vote, seat) => vote === null ? [seat] : []) })

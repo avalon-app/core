@@ -1,8 +1,12 @@
 import {
-    applyAction, areLancelotsSwitched, createRule, GameState, getAlignment, getMessageTokens, getPendingActions, getPlayerView,
-    getRogueTokens, getScore, getWinners, LancelotVariant, QuestCardKind, withCharacters
+    applyAction, areLancelotsSwitched, createGame, createRule, GameState, getAlignment, getCurrentQuestIndex, getCurrentTeam,
+    getMessageTokens, getPendingActions, getPlayableCards, getPlayerView, getPlotDeck, getPlotDrawCount, getPlotTargets,
+    getPlotWindow, getRogueTokens, getScore, getShowableLoyalty, getWinners, LancelotVariant, PLOT_CARDS, PlotCardKind,
+    QuestCardKind, Rule, withCharacters
 } from "../src"
-import { expectAvalonError, giveWatch, playCards, playKinds, propose, rejectTeam, runQuest, setup, voteAll } from "./helpers"
+import {
+    expectAvalonError, giveWatch, playCards, playKinds, propose, rejectTeam, runQuest, seededRandom, setup, voteAll
+} from "./helpers"
 
 // 7 players with Lancelot, leader 0:
 // 0 merlin, 1 percival, 2 loyalServant, 3 lancelotGood (good) · 4 morgana, 5 assassin, 6 lancelotEvil (evil)
@@ -441,5 +445,127 @@ describe("full Big Box games with messengers and the ambush (2.5 modules)", () =
         expect(state.quests[4]).toMatchObject({ status: "failed", result: { failCount: 1, messengerAid: "evil" } })
         expect(state.result).toEqual({ winner: "evil", reason: "threeQuestsFailed" })
         expect(getWinners(state)).toEqual([6, 7, 8, 9])
+    })
+})
+
+describe("full Big Box games with plot cards (2.6 module)", () => {
+    const pick = <T>(items: readonly T[], random: () => number) => items[Math.floor(random() * items.length)]
+
+    /** Plays a whole game, every choice made at random among the legal ones, checking the plot cards at each step. */
+    const playOut = (rule: Rule, seed: number) => {
+        const random = seededRandom(seed)
+        let state = createGame(rule, { random })
+        const total = getPlotDeck(rule.numberOfPlayers).length
+        const used = new Set<PlotCardKind>()
+        for (let step = 0; state.stage !== "ended"; step++) {
+            expect(step).toBeLessThan(2000)
+            const plot = state.plot!
+            const inWindow = getPlotWindow(state) && PLOT_CARDS[getPlotWindow(state)!.card].timing === "immediate" ? 1 : 0
+            const held = plot.hands.reduce((sum, hand) => sum + hand.length, 0)
+            expect(plot.deck.length + plot.drawn.length + held + plot.discards.length + inWindow).toBe(total)
+            const view = getPlayerView(state, step % rule.numberOfPlayers)
+            expect(view.plot!.deckCount).toBe(plot.deck.length)
+            expect(view.plot).not.toHaveProperty("deck")
+
+            const [pending] = getPendingActions(state)
+            const player = pending.players[0]
+            const team = getCurrentTeam(state)
+            switch (pending.type) {
+                case "givePlotCard":
+                    state = applyAction(state, { type: "givePlotCard", player, card: pick(plot.drawn, random), target: pick(state.characters.map((_, seat) => seat).filter(seat => seat !== player), random) })
+                    break
+                case "usePlot": {
+                    expect(getPendingActions(state).every(action => action.players.length === 1 && action.players[0] === player)).toBe(true)
+                    const window = getPlotWindow(state)!
+                    if (!window.required && random() < 0.4) {
+                        state = applyAction(state, { type: "passPlot", player })
+                        break
+                    }
+                    const targets = getPlotTargets(state, player, window.card)
+                    const target = targets.length ? pick(targets, random) : undefined
+                    const targetCard = window.card === "restoreYourHonor" ? pick(plot.hands[target!], random) : undefined
+                    used.add(window.card)
+                    state = applyAction(state, { type: "usePlot", player, card: window.card, ...(target !== undefined ? { target } : {}), ...(targetCard ? { targetCard } : {}) })
+                    break
+                }
+                case "proposeTeam": {
+                    const members = Array.from({ length: state.quests[getCurrentQuestIndex(state)].teamSize }, (_, i) => (player + i) % rule.numberOfPlayers)
+                    state = applyAction(state, { type: "proposeTeam", player, members, ...(rule.excalibur ? { excaliburHolder: members[1] } : {}) })
+                    break
+                }
+                case "voteTeam":
+                    state = pending.players.reduce((next, voter) => applyAction(next, { type: "voteTeam", player: voter, approve: random() < 0.7 }), state)
+                    break
+                case "giveWatchToken":
+                    state = applyAction(state, { type: "giveWatchToken", player, target: pick(team!.members, random) })
+                    break
+                case "playQuestCard": {
+                    state = applyAction(state, { type: "playQuestCard", player, card: pick(getPlayableCards(state, player), random) })
+                    const faceUp = state.plot!.events.find(event => event.type === "use" && event.card === "weFoundYou" && event.quest === getCurrentQuestIndex(state) && event.target === player)
+                    if (faceUp?.type === "use" && state.quests[getCurrentQuestIndex(state)]?.pendingCards) {
+                        expect(faceUp.revealed).toBe(state.quests[getCurrentQuestIndex(state)].pendingCards!.find(card => card.player === player)!.card)
+                    }
+                    break
+                }
+                case "useExcalibur": {
+                    const holder = team!.excaliburHolder!
+                    const faceUp = state.plot!.events.flatMap(event => event.type === "use" && event.card === "weFoundYou" && event.quest === getCurrentQuestIndex(state) ? [event.target] : [])
+                    const targets = team!.members.filter(member => member !== holder && !faceUp.includes(member))
+                    state = applyAction(state, { type: "useExcalibur", player: holder, target: random() < 0.5 || !targets.length ? null : pick(targets, random) })
+                    break
+                }
+                case "ambush":
+                    state = applyAction(state, { type: "ambush", player, target: pick(team!.members, random) })
+                    break
+                case "useLadyOfTheLake": {
+                    const lady = state.ladyOfTheLake!
+                    const former = [lady.holder, ...lady.uses.map(use => use.holder)]
+                    state = applyAction(state, { type: "useLadyOfTheLake", player, target: pick(state.characters.map((_, seat) => seat).filter(seat => !former.includes(seat)), random) })
+                    break
+                }
+                case "showLoyalty":
+                    state = applyAction(state, { type: "showLoyalty", player, shown: pick(getShowableLoyalty(state, player), random) })
+                    break
+                case "recruit":
+                case "assassinate":
+                    state = applyAction(state, { type: pending.type, player, target: pick(state.characters.map((_, seat) => seat).filter(seat => seat !== player), random) })
+                    break
+                default:
+                    throw new Error(`unexpected ${pending.type}`)
+            }
+        }
+        // What an ambush saw stays with its user until the end, then everyone sees it.
+        state.plot!.events.forEach((event, index) => {
+            if (event.type === "use" && event.card === "ambush") {
+                expect(getPlayerView(state, (event.player + 1) % rule.numberOfPlayers).plot!.events[index]).toEqual(event)
+            }
+        })
+        return { state, used }
+    }
+
+    it("plays to the end with every player count, never running out of plot cards", () => {
+        const used = new Set<PlotCardKind>()
+        const reasons = new Set<string>()
+        for (let n = 5; n <= 12; n++) {
+            for (let seed = 0; seed < 12; seed++) {
+                const options = { plotCards: true, excalibur: seed % 2 === 0, ladyOfTheLake: seed % 3 === 0 ? "loyalty" as const : false, ambush: n >= 8 && seed % 4 === 1, ...(n >= 11 ? { lancelot: "rule2" as const } : {}) }
+                const { state, used: inGame } = playOut(createRule(n, options), n * 100 + seed)
+                inGame.forEach(card => used.add(card))
+                reasons.add(state.result!.reason)
+                expect(state.plot!.events.filter(event => event.type === "draw").every(event => event.type === "draw" && event.cards.length === getPlotDrawCount(n))).toBe(true)
+            }
+        }
+        expect([...used].sort()).toEqual(Object.keys(PLOT_CARDS).filter(card => card !== "charge").sort())
+        expect(reasons.has("teamProposalLimitReached")).toBe(true)
+    })
+
+    it("plays with every Big Box module at once", () => {
+        const rule = withCharacters(createRule(10, { plotCards: true, excalibur: true, ladyOfTheLake: "loyalty", ambush: true }), {
+            add: ["messengerSenior", "messengerJunior", "rogueGood", "messengerEvil", "rogueEvil", "trickster"],
+            remove: ["loyalServant", "loyalServant", "loyalServant", "mordred", "oberon", "morgana"],
+        })
+        for (let seed = 0; seed < 20; seed++) {
+            expect(playOut(rule, seed).state.stage).toBe("ended")
+        }
     })
 })

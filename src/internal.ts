@@ -1,6 +1,7 @@
 import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
 import { AvalonError } from './error';
+import { beginLeaderTurn } from './plot';
 import { GameState, STATE_VERSION, WinReason } from './types';
 
 /**
@@ -63,7 +64,9 @@ const revealLancelotCard = (draft: DraftState) => {
 }
 
 /**
- * Enters the team-building phase of the given quest, revealing a Lancelot card when the variant asks for one.
+ * Enters the team-building phase of the given quest, revealing a Lancelot card when the variant asks for one. With
+ * plot cards the leader's turn first goes through the Lead to Victory window and, on a new quest, the deal (see
+ * `beginLeaderTurn`).
  *
  * @param newQuest - true when the quest starts; false for a re-proposal after a rejected vote.
  */
@@ -71,11 +74,11 @@ export const startTeamBuilding = (draft: DraftState, questIndex: number, newQues
     if (newQuest) {
         draft.quests[questIndex].status = "active"
     }
-    draft.stage = "teamBuilding"
     const variant = draft.rule.lancelot
     if ((variant === "rule1" && questIndex >= 2) || (variant === "rule2" && newQuest)) {
         revealLancelotCard(draft)
     }
+    beginLeaderTurn(draft)
 }
 
 /** Each side's rogue, and the rogue card that is his. */
@@ -115,6 +118,9 @@ export const endGame = (draft: DraftState, winner: Alignment, reason: WinReason,
     })
     // An interrupted loyalty check is dropped: the target never showed a card.
     delete draft.pendingLoyaltyCheck
+    if (draft.plot) {
+        delete draft.plot.window
+    }
 }
 
 /**

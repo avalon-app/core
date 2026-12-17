@@ -1,11 +1,14 @@
 import { QuestCardKind } from './card';
 import { Alignment, CharacterKey } from './character';
+import { PlotCardKind } from './plot';
 import { Rule } from './rule';
 import {
-    getAlignment, getAssassinSeat, getGoodMessagesLeft, getPendingActions, getPlayableCards, getShowableLoyalty
+    getAlignment, getAssassinSeat, getGoodMessagesLeft, getPendingActions, getPlayableCards, getShowableLoyalty,
+    getUsablePlotCards
 } from './selectors';
 import {
-    GameResult, GameState, LoyaltyCheck, PendingAction, PendingLoyaltyCheck, QuestStatus, Recruitment, Stage, StartInfo
+    GameResult, GameState, LoyaltyCheck, PendingAction, PendingLoyaltyCheck, PlotEvent, PlotWindow, QuestStatus,
+    Recruitment, Stage, StartInfo
 } from './types';
 import { upgradeState } from './upgrade';
 
@@ -31,6 +34,8 @@ export type TeamView = {
     /** Every player's vote — only once the vote has resolved. */
     readonly votes?: readonly boolean[]
     readonly approved?: boolean
+    /** Who rejected the approved team with The King Returns (plot cards); `approved` is then `false`. */
+    readonly rejectedBy?: number
 }
 
 export type QuestView = {
@@ -83,6 +88,29 @@ export type LoyaltyCheckView = PendingLoyaltyCheck & {
 }
 
 /**
+ * A plot event as one seat sees it: everything except what an ambush saw (`seen`), which only its user sees until the
+ * game has ended.
+ */
+export type PlotEventView = PlotEvent
+
+/**
+ * The plot cards as everyone sees them: every hand is public; the deck's order is not.
+ */
+export type PlotView = {
+    /** The cards each seat holds, by seat. */
+    readonly hands: readonly (readonly PlotCardKind[])[]
+    /** How many cards are left to draw. */
+    readonly deckCount: number
+    /** The cards the leader drew for this quest and has not given out yet (during `plotDeal`). */
+    readonly drawn: readonly PlotCardKind[]
+    readonly discards: readonly PlotCardKind[]
+    /** The window being asked, during `plotWindow` (see `getPlotWindow`). */
+    readonly window?: PlotWindow
+    /** Every draw, give and use, in order. */
+    readonly events: readonly PlotEventView[]
+}
+
+/**
  * Everything one seat is allowed to know. Safe to send to that player's client.
  */
 export type PlayerView = {
@@ -100,6 +128,8 @@ export type PlayerView = {
     readonly showableLoyalty?: readonly Alignment[]
     /** How many more good messages the viewer may play (good messengers only): 2 at first, 0 once both counted. */
     readonly goodMessagesLeft?: number
+    /** The plot cards the viewer may use now (`getUsablePlotCards`); present only on their turn in a plot window. */
+    readonly usablePlotCards?: readonly PlotCardKind[]
     readonly rule: Rule
     readonly stage: Stage
     readonly leader: number
@@ -123,6 +153,8 @@ export type PlayerView = {
     readonly assassination?: { readonly assassin: number; readonly target: number }
     /** The assassination of the two good messengers instead of Merlin (messenger module). */
     readonly messengerAssassination?: { readonly assassin: number; readonly targets: readonly [number, number] }
+    /** The plot cards (`rule.plotCards`). */
+    readonly plot?: PlotView
     readonly result?: GameResult
     /** Every seat's character and final alignment — only once the game has ended. */
     readonly players?: readonly { readonly character: CharacterKey; readonly alignment: Alignment }[]
@@ -175,6 +207,7 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
                 ...(team.watchTokenHolder !== undefined ? { watchTokenHolder: team.watchTokenHolder } : {}),
                 voted: team.votes.map(vote => vote !== null),
                 ...(team.approved !== undefined ? { votes: team.votes.map(vote => vote === true), approved: team.approved } : {}),
+                ...(team.rejectedBy !== undefined ? { rejectedBy: team.rejectedBy } : {}),
             })),
             ...(quest.pendingCards ? { playedBy: quest.pendingCards.map(card => card.player) } : {}),
             ...(isExcaliburHolder && quest.pendingExcaliburTarget !== undefined ? { pendingExcaliburTarget: quest.pendingExcaliburTarget } : {}),
@@ -211,6 +244,8 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
     const startInfo = (state.startInfo ?? []).flatMap(({ viewer, ...info }) => viewer === seat ? [info] : [])
     const playableCards = seat === undefined ? [] : getPlayableCards(state, seat)
     const showableLoyalty = seat === undefined ? [] : getShowableLoyalty(state, seat)
+    const usablePlotCards = seat === undefined ? [] : getUsablePlotCards(state, seat)
+    const { plot } = state
     const character = self?.character
     const isGoodMessenger = character === "messengerSenior" || character === "messengerJunior"
     const seesLoyalty = (check: LoyaltyCheck) => ended || check.viewer === seat || check.target === seat
@@ -222,6 +257,7 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
         ...(playableCards.length ? { playableCards } : {}),
         ...(showableLoyalty.length ? { showableLoyalty } : {}),
         ...(self && isGoodMessenger ? { goodMessagesLeft: getGoodMessagesLeft(state, self.seat) } : {}),
+        ...(usablePlotCards.length ? { usablePlotCards } : {}),
         rule: JSON.parse(JSON.stringify(state.rule)),
         stage: state.stage,
         leader: state.leader,
@@ -251,6 +287,25 @@ export const getPlayerView = (input: GameState, seat?: number): PlayerView => {
         ...(state.assassination ? { assassination: { ...state.assassination } } : {}),
         ...(state.messengerAssassination ? {
             messengerAssassination: { assassin: state.messengerAssassination.assassin, targets: [...state.messengerAssassination.targets] as [number, number] },
+        } : {}),
+        ...(plot ? {
+            plot: {
+                hands: plot.hands.map(hand => [...hand]),
+                deckCount: plot.deck.length,
+                drawn: [...plot.drawn],
+                discards: [...plot.discards],
+                ...(plot.window && state.stage === "plotWindow" ? { window: { ...plot.window, next: [...plot.window.next] } } : {}),
+                events: plot.events.map((event): PlotEventView => {
+                    if (event.type === "draw") {
+                        return { ...event, cards: [...event.cards] }
+                    }
+                    if (event.type === "use" && event.seen !== undefined && !ended && event.player !== seat) {
+                        const { seen: _seen, ...rest } = event
+                        return rest
+                    }
+                    return { ...event }
+                }),
+            },
         } : {}),
         ...(state.result ? { result: { ...state.result } } : {}),
         ...(ended ? { players: state.characters.map((character, index) => ({ character, alignment: getAlignment(state, index) })) } : {}),

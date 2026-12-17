@@ -5,6 +5,10 @@ import {
     afterQuestResolved, assertSeat, beginNextQuest, canAssassinate, cloneState, DraftState, endGame, isSeat,
     isTeamProposalLimitReached, nextSeat, startTeamBuilding, usesWatchToken
 } from './internal';
+import {
+    advancePlotWindow, afterLeadToVictory, continuePlotDeal, getFaceUpPlayers, getPlotTargetsFor, isPlotCardKind,
+    isTeamPlotWindow, openImmediateWindow, openPlotWindow, peekQuestCard, PLOT_CARDS, PlotCardKind
+} from './plot';
 import { getLadyOfTheLakeMode } from './rule';
 import {
     getAlignment, getAssassinSeat, getCurrentQuestIndex, getLoyaltyCardsOf, getMessageTokens, getPlayableCardsOnQuest
@@ -92,15 +96,40 @@ const voteTeam = (draft: DraftState, action: ActionOf<"voteTeam">) => {
 
     const approvals = team.votes.filter(vote => vote === true).length
     team.approved = approvals * 2 > team.votes.length
-    if (team.approved && usesWatchToken(draft, questIndex)) {
-        draft.stage = "watch"
-    } else if (team.approved) {
-        startQuest(draft)
-    } else if (isTeamProposalLimitReached(draft, questIndex)) {
+    if (draft.plot) {
+        // A vote has taken place: Lead to Victory may be used again.
+        delete draft.plot.leadToVictoryUsed
+    }
+    if (!team.approved) {
+        rejectTeam(draft, questIndex)
+    } else if (!openPlotWindow(draft, "kingReturns")) {
+        afterApproval(draft, questIndex)
+    }
+}
+
+/** A team was rejected (by the vote, or by The King Returns): evil wins at the limit, else the next leader proposes. */
+const rejectTeam = (draft: DraftState, questIndex: number) => {
+    if (isTeamProposalLimitReached(draft, questIndex)) {
         endGame(draft, "evil", "teamProposalLimitReached")
     } else {
         draft.leader = nextSeat(draft.leader, draft.characters.length)
         startTeamBuilding(draft, questIndex, false)
+    }
+}
+
+/** The team was approved and nobody used The King Returns: the watch token, else on to the quest. */
+const afterApproval = (draft: DraftState, questIndex: number) => {
+    if (usesWatchToken(draft, questIndex)) {
+        draft.stage = "watch"
+    } else {
+        beforeQuest(draft)
+    }
+}
+
+/** The We Found You window, then the quest. */
+const beforeQuest = (draft: DraftState) => {
+    if (!openPlotWindow(draft, "weFoundYou")) {
+        startQuest(draft)
     }
 }
 
@@ -119,7 +148,7 @@ const giveWatchToken = (draft: DraftState, action: ActionOf<"giveWatchToken">) =
         throw new AvalonError("INVALID_WATCH_TOKEN_TARGET", "The watch token must go to a team member", { target, members: team.members })
     }
     team.watchTokenHolder = target
-    startQuest(draft)
+    beforeQuest(draft)
 }
 
 /** The card a `playQuestCard` plays: `card`, or the 2.x `success` boolean. */
@@ -157,6 +186,11 @@ const playQuestCard = (draft: DraftState, action: ActionOf<"playQuestCard">) => 
     }
     pendingCards.push({ player: action.player, card })
     quest.pendingCards = pendingCards
+    // A card played face up (We Found You) is public at once.
+    const faceUp = draft.plot?.events.find(event => event.type === "use" && event.card === "weFoundYou" && event.quest === questIndex && event.target === action.player)
+    if (faceUp?.type === "use") {
+        faceUp.revealed = card
+    }
     if (pendingCards.length < team.members.length) {
         return
     }
@@ -168,8 +202,15 @@ const playQuestCard = (draft: DraftState, action: ActionOf<"playQuestCard">) => 
     }
 }
 
-/** Every card is in and Excalibur has been used: the leader sets a card aside, or the quest resolves. */
+/** Every card is in and Excalibur has been used: the Ambush plot window, then the leader's set-aside or the result. */
 const afterExcalibur = (draft: DraftState, questIndex: number) => {
+    if (!openPlotWindow(draft, "ambush")) {
+        afterPlotAmbush(draft, questIndex)
+    }
+}
+
+/** The leader sets a card aside (`rule.ambush`), or the quest resolves. */
+const afterPlotAmbush = (draft: DraftState, questIndex: number) => {
     if (draft.rule.ambush) {
         draft.stage = "ambush"
     } else {
@@ -191,6 +232,9 @@ const useExcalibur = (draft: DraftState, action: ActionOf<"useExcalibur">) => {
     const target = action.target ?? null
     if (target !== null && (!team.members.includes(target) || target === holder)) {
         throw new AvalonError("INVALID_EXCALIBUR_TARGET", "Excalibur must target another team member", { target, holder, members: team.members })
+    }
+    if (target !== null && getFaceUpPlayers(draft).includes(target)) {
+        throw new AvalonError("INVALID_EXCALIBUR_TARGET", "Excalibur cannot switch a card played face up", { target, reason: "faceUp" })
     }
     // Applied when the quest resolves; decided while cards are still being played, it stays secret until then.
     quest.pendingExcaliburTarget = target
@@ -330,6 +374,148 @@ const showLoyalty = (draft: DraftState, action: ActionOf<"showLoyalty">) => {
         case "ladyOfTheLake":
             finishLadyOfTheLake(draft, check.target)
             break
+        default:
+            // An immediate plot card: the leader gives out the next card.
+            continuePlotDeal(draft)
+            break
+    }
+}
+
+/** The index in the active quest's `teams` that a plot event belongs to: the latest team, or the next one. */
+const plotEventTeam = (draft: DraftState, questIndex: number) => {
+    const { teams } = draft.quests[questIndex]
+    return isTeamPlotWindow(draft) ? teams.length - 1 : teams.length
+}
+
+const givePlotCard = (draft: DraftState, action: ActionOf<"givePlotCard">) => {
+    expectStage(draft, action, ["plotDeal"])
+    expectActor(draft, action, [draft.leader])
+    const plot = draft.plot!
+    const { card, target } = action
+    const index = plot.drawn.indexOf(card)
+    if (index === -1) {
+        throw new AvalonError("INVALID_PLOT_CARD", "The leader can only give a plot card they drew and have not given yet", { card, drawn: plot.drawn, reason: "notDrawn" })
+    }
+    if (!isSeat(draft, target) || target === draft.leader) {
+        throw new AvalonError("INVALID_PLOT_TARGET", "Plot cards go to players other than the leader", { target, leader: draft.leader, reason: "invalidTarget" })
+    }
+    const questIndex = getCurrentQuestIndex(draft)
+    plot.drawn.splice(index, 1)
+    plot.events.push({ type: "give", quest: questIndex, team: plotEventTeam(draft, questIndex), player: draft.leader, card, target })
+    if (PLOT_CARDS[card].timing === "immediate") {
+        openImmediateWindow(draft, card, target)
+    } else {
+        plot.hands[target].push(card)
+        continuePlotDeal(draft)
+    }
+}
+
+/** Takes one copy of a card out of a seat's plot cards. */
+const removePlotCard = (hand: PlotCardKind[], card: PlotCardKind) => {
+    hand.splice(hand.indexOf(card), 1)
+}
+
+const usePlot = (draft: DraftState, action: ActionOf<"usePlot">) => {
+    expectStage(draft, action, ["plotWindow"])
+    const plot = draft.plot!
+    const window = plot.window!
+    expectActor(draft, action, [window.player])
+    const { player, card, target, targetCard } = action
+    if (!isPlotCardKind(card) || card !== window.card) {
+        throw new AvalonError("INVALID_PLOT_CARD", `Only ${window.card} may be used now`, { card, usable: [window.card], reason: "notUsable" })
+    }
+    const takesTarget = card !== "leadToVictory" && card !== "kingReturns"
+    if (takesTarget && !getPlotTargetsFor(draft, player, card).includes(target as number)) {
+        throw new AvalonError("INVALID_PLOT_TARGET", `Invalid target for ${card}`, { card, target, targets: getPlotTargetsFor(draft, player, card), reason: "invalidTarget" })
+    }
+    if (card === "restoreYourHonor" && !(isPlotCardKind(targetCard) && plot.hands[target as number].includes(targetCard))) {
+        throw new AvalonError("INVALID_PLOT_TARGET", "Take a plot card the target holds", { target, targetCard, hand: plot.hands[target as number], reason: "targetCard" })
+    }
+
+    const questIndex = getCurrentQuestIndex(draft)
+    const team = plotEventTeam(draft, questIndex)
+    if (PLOT_CARDS[card].timing === "held") {
+        removePlotCard(plot.hands[player], card)
+    }
+    plot.discards.push(card)
+    const use = { type: "use" as const, quest: questIndex, team, player, card, ...(takesTarget ? { target: target as number } : {}) }
+    switch (card) {
+        case "leadToVictory":
+            plot.events.push(use)
+            delete plot.window
+            draft.leader = player
+            plot.leadToVictoryUsed = true
+            return afterLeadToVictory(draft)
+        case "kingReturns": {
+            plot.events.push(use)
+            delete plot.window
+            const { quest } = currentQuestAndTeam(draft)
+            const rejected = quest.teams[quest.teams.length - 1]
+            rejected.approved = false
+            rejected.rejectedBy = player
+            return rejectTeam(draft, questIndex)
+        }
+        case "weFoundYou":
+            plot.events.push(use)
+            return afterPlotTurn(draft)
+        case "ambush":
+            plot.events.push({ ...use, seen: peekQuestCard(draft, target as number) })
+            return afterPlotTurn(draft)
+        case "restoreYourHonor":
+            plot.events.push({ ...use, targetCard })
+            removePlotCard(plot.hands[target as number], targetCard as PlotCardKind)
+            plot.hands[player].push(targetCard as PlotCardKind)
+            return afterPlotTurn(draft)
+        case "areYouTheOne":
+        case "showYourStrength":
+        case "showYourTrueNature": {
+            plot.events.push(use)
+            delete plot.window
+            // Are You the One: the user examines the target. The other two: the user shows the target.
+            const examines = card === "areYouTheOne"
+            draft.pendingLoyaltyCheck = { source: card, viewer: examines ? player : target as number, target: examines ? target as number : player }
+            draft.stage = "loyalty"
+            return
+        }
+    }
+}
+
+const passPlot = (draft: DraftState, action: ActionOf<"passPlot">) => {
+    expectStage(draft, action, ["plotWindow"])
+    const plot = draft.plot!
+    const window = plot.window!
+    expectActor(draft, action, [window.player])
+    if (window.required) {
+        throw new AvalonError("PLOT_CARD_REQUIRED", `${window.card} must be used`, { card: window.card })
+    }
+    if (PLOT_CARDS[window.card].timing === "immediate") {
+        // Are You the One, declined: discarded, and the deal goes on.
+        plot.discards.push(window.card)
+        delete plot.window
+        return continuePlotDeal(draft)
+    }
+    afterPlotTurn(draft)
+}
+
+/** A holder has had their turn: ask the next one, or close the window and go on from its moment. */
+const afterPlotTurn = (draft: DraftState) => {
+    const { card } = draft.plot!.window!
+    if (advancePlotWindow(draft)) {
+        return
+    }
+    const questIndex = getCurrentQuestIndex(draft)
+    switch (card) {
+        case "leadToVictory":
+            return afterLeadToVictory(draft)
+        case "restoreYourHonor":
+            draft.stage = "teamBuilding"
+            return
+        case "kingReturns":
+            return afterApproval(draft, questIndex)
+        case "weFoundYou":
+            return startQuest(draft)
+        case "ambush":
+            return afterPlotAmbush(draft, questIndex)
     }
 }
 
@@ -347,7 +533,7 @@ const recruit = (draft: DraftState, action: ActionOf<"recruit">) => {
 
 const assassinate = (draft: DraftState, action: ActionOf<"assassinate">) => {
     const allowedStages: Stage[] = draft.rule.allowEarlyAssassination
-        ? ["teamBuilding", "teamVote", "watch", "quest", "excalibur", "ambush", "ladyOfTheLake", "loyalty", "assassination"]
+        ? ["teamBuilding", "plotDeal", "plotWindow", "teamVote", "watch", "quest", "excalibur", "ambush", "ladyOfTheLake", "loyalty", "assassination"]
         : ["assassination"]
     expectStage(draft, action, allowedStages)
     const assassin = getAssassinSeat(draft)
@@ -399,6 +585,9 @@ export const applyAction = (state: GameState, action: GameAction): GameState => 
         case "playQuestCard": playQuestCard(draft, action); break
         case "useExcalibur": useExcalibur(draft, action); break
         case "ambush": ambush(draft, action); break
+        case "givePlotCard": givePlotCard(draft, action); break
+        case "usePlot": usePlot(draft, action); break
+        case "passPlot": passPlot(draft, action); break
         case "useLadyOfTheLake": useLadyOfTheLake(draft, action); break
         case "showLoyalty": showLoyalty(draft, action); break
         case "recruit": recruit(draft, action); break

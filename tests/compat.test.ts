@@ -6,6 +6,7 @@ import fixture from "./fixtures/state-2.1.0.json"
 import fixture220 from "./fixtures/state-2.2.0.json"
 import fixture230 from "./fixtures/state-2.3.0.json"
 import fixture240 from "./fixtures/state-2.4.0.json"
+import fixture250 from "./fixtures/state-2.5.0.json"
 import { expectAvalonError } from "./helpers"
 
 // A 7-player game with Lady of the Lake and Excalibur, played and saved by 2.1.0 (state version 2).
@@ -134,6 +135,37 @@ describe("compatibility with 2.4.0", () => {
             success: false, failCount: 1, cards: ["success", "success", "success", "fail"], excalibur: { target: 2, originalCard: "magic" },
         })
         expect(getPlayerView(final, 3)).not.toHaveProperty("goodMessagesLeft")
+    })
+})
+
+describe("compatibility with 2.5.0", () => {
+    // A 10-player Big Box game with the three messengers (the senior seeing the junior), the ambush, the Lady of the
+    // Lake using loyalty cards and Excalibur, played and saved by the published 2.5.0. Both sides earn the messengers'
+    // aid, which cancels out; the assassin then names the messengers and misses.
+    const rule = fixture250.rule as Rule
+    const actions = fixture250.actions as GameAction[]
+    const midQuest = fixture250.midQuest as unknown as GameState
+    const final = fixture250.final as unknown as GameState
+
+    it("plays the same game from the same moves", () => {
+        const start = createGame(rule, { characters: rule.characters, firstLeader: 0 })
+        expect(replay(start, actions.slice(0, fixture250.midQuestAfter))).toEqual(midQuest)
+        expect(replay(start, actions)).toEqual(final)
+    })
+
+    it("carries on a game saved by 2.5.0 in the middle of a quest", () => {
+        expect(midQuest.quests[2].pendingCards).toEqual([{ player: 0, card: "success" }])
+        expect(replay(midQuest, actions.slice(fixture250.midQuestAfter))).toEqual(final)
+    })
+
+    it("reads the same results", () => {
+        expect(rule).not.toHaveProperty("plotCards")
+        expect(final).not.toHaveProperty("plot")
+        expect(final.result).toEqual({ winner: "good", reason: "messengersMissed" })
+        expect(getMessageTokens(final)).toEqual({ goodMessage: 4, evilMessage: 2 })
+        expect(final.quests.map(quest => quest.result!.ambush!.target)).toEqual([0, 3, 2, 2, 2])
+        expect(final.quests[4].result).not.toHaveProperty("messengerAid")
+        expect(getPlayerView(final, 3)).not.toHaveProperty("plot")
     })
 })
 

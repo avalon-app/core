@@ -30,9 +30,6 @@ export const LADY_OF_THE_LAKE_MODES: readonly LadyOfTheLakeMode[] = ["classic", 
 /** Characters who may show a loyalty card other than their alignment, which the classic Lady of the Lake would bypass. */
 const LOYALTY_LIARS: readonly CharacterKey[] = ["trickster", "troublemaker"]
 
-/** The sorcerer module plays with both sorcerers. */
-const SORCERERS: readonly CharacterKey[] = ["sorcererGood", "sorcererEvil"]
-
 /** The messenger module plays with all three messengers (recommended from seven players, not enforced). */
 const MESSENGERS: readonly CharacterKey[] = ["messengerSenior", "messengerJunior", "messengerEvil"]
 
@@ -299,10 +296,6 @@ export const validateRule = (rule: Rule): void => {
     if (!isLadyOfTheLakeSetting(rule.ladyOfTheLake)) {
         invalid("unknownLadyOfTheLakeMode", "unknown Lady of the Lake mode", { ladyOfTheLake: rule.ladyOfTheLake })
     }
-    const sorcerers = SORCERERS.filter(key => characters.includes(key))
-    if (sorcerers.length && sorcerers.length !== SORCERERS.length) {
-        invalid("sorcererCharacters", "the sorcerer module needs both sorcererGood and sorcererEvil in play", { characters: sorcerers })
-    }
     const messengers = MESSENGERS.filter(key => characters.includes(key))
     if (messengers.length && messengers.length !== MESSENGERS.length) {
         invalid("messengerCharacters", "the messenger module needs messengerSenior, messengerJunior and messengerEvil in play", { characters: messengers })
@@ -389,7 +382,7 @@ const GENERIC_CHARACTER: Record<Alignment, CharacterKey> = { good: "loyalServant
  * withCharacters(createRule(7), { add: ["lunatic"], remove: ["oberon"] })
  * // The trickster and troublemaker need the Lady of the Lake (if any) to use loyalty cards.
  * withCharacters(createRule(8, { ladyOfTheLake: "loyalty" }), { add: ["trickster", "troublemaker"] })
- * // Modules: both sorcerers (optionally hiding the evil one from his team), one or both rogues.
+ * // Modules: one or both sorcerers (optionally hiding the evil one from his team), one or both rogues.
  * withCharacters(createRule(8), { add: ["sorcererGood", "sorcererEvil"], sorcererEvilHidden: true })
  * withCharacters(createRule(8), { add: ["rogueGood", "rogueEvil"] })
  * // All three messengers; optionally the senior one knows the junior one.

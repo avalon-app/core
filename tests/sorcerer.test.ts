@@ -1,4 +1,4 @@
-import { applyAction, createRule, GameState, getPlayableCards, getPlayerView, QuestCardKind, Rule, validateRule, withCharacters } from "../src"
+import { applyAction, createRule, GameState, getPlayableCards, getPlayerView, getWinners, QuestCardKind, Rule, validateRule, withCharacters } from "../src"
 import { expectAvalonError, playKinds, propose, runQuestWith, setup, voteAll } from "./helpers"
 
 // The sorcerer module, added in the 2.4 release.
@@ -132,19 +132,89 @@ describe("the sorcerer module's rule", () => {
         return "valid"
     }
 
-    it("plays with both sorcerers", () => {
+    it("plays with one sorcerer or both (2.6.1: they no longer have to come together)", () => {
         const rule = eightRule()
         const without = (character: string): Rule => ({ ...rule, characters: rule.characters.map(c => c !== character ? c : c === "sorcererGood" ? "loyalServant" : "minion") })
         expect(reason(rule)).toBe("valid")
-        expect(reason(without("sorcererGood"))).toBe("sorcererCharacters")
-        expect(reason(without("sorcererEvil"))).toBe("sorcererCharacters")
-        expectAvalonError(() => withCharacters(createRule(8), { add: ["sorcererEvil"] }), "INVALID_RULE")
-        expectAvalonError(() => setup(without("sorcererEvil")), "INVALID_RULE")
+        expect(reason(without("sorcererGood"))).toBe("valid")
+        expect(reason(without("sorcererEvil"))).toBe("valid")
+        expect(withCharacters(createRule(8), { add: ["sorcererGood"] }).characters).toEqual(
+            ["merlin", "percival", "sorcererGood", "loyalServant", "loyalServant", "morgana", "assassin", "minion"])
+        expect(withCharacters(createRule(8), { add: ["sorcererEvil"] }).characters).toEqual(
+            ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "morgana", "assassin", "sorcererEvil"])
+        expect(setup(without("sorcererEvil")).stage).toBe("teamBuilding")
     })
 
     it("works from five players", () => {
         const rule = withCharacters(createRule(5), { add: ["sorcererGood", "sorcererEvil"], remove: ["loyalServant", "morgana"] })
         expect(rule.characters).toEqual(["merlin", "percival", "sorcererGood", "sorcererEvil", "assassin"])
         expect(reason(rule)).toBe("valid")
+    })
+})
+
+// Since 2.6.1 either sorcerer may be played alone.
+describe("a single sorcerer", () => {
+    const known = (state: GameState, seat: number) => getPlayerView(state, seat).knownPlayers
+
+    it("plays a whole game with only the good sorcerer", () => {
+        // 0 merlin, 1 percival, 2 sorcererGood, 3-4 loyalServant · 5 morgana, 6 assassin, 7 minion
+        let state = setup(withCharacters(createRule(8), { add: ["sorcererGood"] }))
+        expect(known(state, 2)).toEqual([])
+        expect(known(state, 0)).toEqual([5, 6, 7].map(seat => ({ seat, via: "merlinSeesEvil" })))
+        expect(known(state, 5)).toEqual([6, 7].map(seat => ({ seat, via: "evilSeesEvil" })))
+
+        state = voteAll(propose(state, [2, 5, 6]), true)
+        expect([getPlayableCards(state, 2), getPlayableCards(state, 5)]).toEqual([["success", "magic"], ["success", "fail"]])
+        expectAvalonError(() => play(state, 5, "magic"), "CARD_NOT_PLAYABLE")
+        // A fail and the good sorcerer's magic card: the quest succeeds.
+        state = playKinds(state, { 2: "magic", 5: "fail" })
+        expect(state.quests[0]).toMatchObject({ status: "succeeded", result: { success: true, failCount: 1 } })
+        state = runQuestWith(state, [0, 1, 2, 7], { 7: "fail" })
+        state = runQuestWith(state, [0, 1, 2, 3])
+        state = runQuestWith(state, [0, 1, 2, 3, 4])
+        expect(state.quests.map(quest => quest.status)).toEqual(["succeeded", "failed", "succeeded", "succeeded", "pending"])
+        expect(state.stage).toBe("assassination")
+
+        state = applyAction(state, { type: "assassinate", player: 6, target: 1 })
+        expect(state.result).toMatchObject({ winner: "good", reason: "assassinationMissed" })
+        expect(getWinners(state)).toEqual([0, 1, 2, 3, 4])
+    })
+
+    it("plays a whole game with only the evil sorcerer", () => {
+        // 0 merlin, 1 percival, 2-4 loyalServant · 5 morgana, 6 assassin, 7 sorcererEvil
+        let state = setup(withCharacters(createRule(8), { add: ["sorcererEvil"] }))
+        expect(known(state, 0)).toEqual([5, 6, 7].map(seat => ({ seat, via: "merlinSeesEvil" })))
+        expect(known(state, 5)).toEqual([6, 7].map(seat => ({ seat, via: "evilSeesEvil" })))
+        expect(known(state, 7)).toEqual([5, 6].map(seat => ({ seat, via: "evilSeesEvil" })))
+
+        state = voteAll(propose(state, [0, 1, 7]), true)
+        expect(getPlayableCards(state, 7)).toEqual(["success", "magic"])
+        expectAvalonError(() => play(state, 7, "fail"), "CARD_NOT_PLAYABLE")
+        // The evil sorcerer's magic card alone fails the quest.
+        state = playKinds(state, { 7: "magic" })
+        expect(state.quests[0]).toMatchObject({ status: "failed", result: { success: false, failCount: 0 } })
+        state = runQuestWith(state, [0, 1, 2, 7])
+        state = runQuestWith(state, [0, 1, 5, 7], { 5: "fail" })
+        // One fail is not enough for the fourth quest; the magic card fails it.
+        state = runQuestWith(state, [0, 1, 2, 5, 7], { 5: "fail", 7: "magic" })
+        expect(state.quests.map(quest => quest.status)).toEqual(["failed", "succeeded", "failed", "failed", "pending"])
+        expect(state.result).toMatchObject({ winner: "evil", reason: "threeQuestsFailed" })
+        expect(getWinners(state)).toEqual([5, 6, 7])
+    })
+
+    it("hides a lone evil sorcerer from his team with sorcererEvilHidden", () => {
+        const state = setup(withCharacters(createRule(8), { add: ["sorcererEvil"], sorcererEvilHidden: true }))
+        expect(known(state, 0)).toEqual([5, 6, 7].map(seat => ({ seat, via: "merlinSeesEvil" })))
+        expect(known(state, 5)).toEqual([{ seat: 6, via: "evilSeesEvil" }])
+        expect(known(state, 7)).toEqual([5, 6].map(seat => ({ seat, via: "evilSeesEvil" })))
+    })
+
+    it("works from five players", () => {
+        const good = withCharacters(createRule(5), { add: ["sorcererGood"] })
+        const evil = withCharacters(createRule(5), { add: ["sorcererEvil"], remove: ["morgana"] })
+        expect(good.characters).toEqual(["merlin", "percival", "sorcererGood", "morgana", "assassin"])
+        expect(evil.characters).toEqual(["merlin", "percival", "loyalServant", "sorcererEvil", "assassin"])
+        expect(setup(good).stage).toBe("teamBuilding")
+        expect(setup(evil).stage).toBe("teamBuilding")
     })
 })

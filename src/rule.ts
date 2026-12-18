@@ -146,7 +146,9 @@ const PRESETS: readonly Preset[] = [
     { numberOfPlayers: 9, lancelot: true, quests: QUESTS_8_TO_10, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "lancelotGood", "morgana", "assassin", "lancelotEvil"] },
     { numberOfPlayers: 10, lancelot: false, quests: QUESTS_8_TO_10, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "mordred", "morgana", "assassin", "oberon"] },
     { numberOfPlayers: 10, lancelot: true, quests: QUESTS_8_TO_10, assassin: "morgana", characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "lancelotGood", "mordred", "morgana", "lancelotEvil", "oberon"] },
+    { numberOfPlayers: 11, lancelot: false, quests: QUESTS_11_TO_12, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "mordred", "morgana", "assassin", "minion"] },
     { numberOfPlayers: 11, lancelot: true, quests: QUESTS_11_TO_12, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "lancelotGood", "mordred", "morgana", "lancelotEvil", "assassin"] },
+    { numberOfPlayers: 12, lancelot: false, quests: QUESTS_11_TO_12, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "mordred", "morgana", "oberon", "assassin", "minion"] },
     { numberOfPlayers: 12, lancelot: true, quests: QUESTS_11_TO_12, characters: ["merlin", "percival", "loyalServant", "loyalServant", "loyalServant", "loyalServant", "lancelotGood", "mordred", "morgana", "lancelotEvil", "oberon", "assassin"] },
 ]
 

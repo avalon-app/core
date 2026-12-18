@@ -62,12 +62,23 @@ describe("createRule", () => {
         expect(createRule(10).assassin).toBe("assassin")
     })
 
-    it.each([5, 6, 7, 8, 9, 10])("deals the standard good/evil split for %i players", n => {
-        const evil = { 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 4 }[n]
+    it.each([5, 6, 7, 8, 9, 10, 11, 12])("deals the standard good/evil split for %i players", n => {
+        const evil = { 5: 2, 6: 2, 7: 3, 8: 3, 9: 3, 10: 4, 11: 4, 12: 5 }[n]
         for (const rule of [createRule(n), ...(n >= 7 ? [createRule(n, { lancelot: "rule1" })] : [])]) {
             expect(rule.characters).toHaveLength(n)
             expect(rule.characters.filter(c => CHARACTERS[c].alignment === "evil")).toHaveLength(evil!)
             expect(() => validateRule(rule)).not.toThrow()
+        }
+    })
+
+    it("swaps the Lancelots for a Loyal Servant and a Minion in the 11- and 12-player presets without Lancelot", () => {
+        for (const n of [11, 12]) {
+            const plain = createRule(n)
+            const lancelot = createRule(n, { lancelot: "rule1" })
+            const swapped = lancelot.characters.map(c => c === "lancelotGood" ? "loyalServant" : c === "lancelotEvil" ? "minion" : c)
+            expect([...plain.characters].sort()).toEqual([...swapped].sort())
+            expect(plain.quests).toEqual(lancelot.quests)
+            expect(plain.assassin).toBe("assassin")
         }
     })
 
@@ -85,14 +96,14 @@ describe("createRule", () => {
     it("rejects unknown Lancelot variants and unsupported player counts", () => {
         expectAvalonError(() => createRule(7, { lancelot: "rule9" as never }), "INVALID_RULE")
         expectAvalonError(() => createRule(4), "UNSUPPORTED_PLAYER_COUNT")
-        expectAvalonError(() => createRule(11), "UNSUPPORTED_PLAYER_COUNT")
+        expectAvalonError(() => createRule(13), "UNSUPPORTED_PLAYER_COUNT")
         expectAvalonError(() => createRule(6, { lancelot: "rule1" }), "UNSUPPORTED_PLAYER_COUNT")
     })
 })
 
 describe("getSupportedPlayerCounts", () => {
     it("lists the presets", () => {
-        expect(getSupportedPlayerCounts()).toEqual([5, 6, 7, 8, 9, 10])
+        expect(getSupportedPlayerCounts()).toEqual([5, 6, 7, 8, 9, 10, 11, 12])
         expect(getSupportedPlayerCounts({ lancelot: true })).toEqual([7, 8, 9, 10, 11, 12])
     })
 })

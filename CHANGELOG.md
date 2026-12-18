@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/avalon-app/core/compare/v2.6.1...v2.7.0) (2026-12-18)
+
+
+### Features
+
+* add 11- and 12-player presets without Lancelot ([#33](https://github.com/avalon-app/core/issues/33)) ([af1cc2b](https://github.com/avalon-app/core/commit/af1cc2b8d6dd9652ac19e50bf2145cfa7f27fe40))
+
 ## [2.6.1](https://github.com/avalon-app/core/compare/v2.6.0...v2.6.1) (2026-12-17)
 
 

@@ -18,7 +18,7 @@ pnpm add @avalon-app/core
 
 ## Features
 
-- **Rule presets for 5–12 players** (11 and 12 players with Lancelot only), plus validation for hand-built rules.
+- **Rule presets for 5–12 players** (with or without Lancelot; Lancelot from 7 players), plus validation for hand-built rules.
 - **Pure, immutable reducer**: `applyAction(state, action)` returns a new state. An illegal move throws an `AvalonError` and changes nothing.
 - **Self-contained, JSON-serialisable state**: the game keeps its own copy of the rule, so it can be stored, sent over the network and restored as-is.
 - **The engine enforces the rules**: every move names the acting seat, and the engine checks that this seat may act now (leader, voter, team member, Excalibur or Lady of the Lake holder, the player whose loyalty is checked, the player asked about a plot card, assassin), plays only the quest cards its character allows (`getPlayableCards`) and shows only the loyalty cards it may (`getShowableLoyalty`).

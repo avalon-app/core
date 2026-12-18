@@ -548,7 +548,7 @@ describe("full Big Box games with plot cards (2.6 module)", () => {
         const reasons = new Set<string>()
         for (let n = 5; n <= 12; n++) {
             for (let seed = 0; seed < 12; seed++) {
-                const options = { plotCards: true, excalibur: seed % 2 === 0, ladyOfTheLake: seed % 3 === 0 ? "loyalty" as const : false, ambush: n >= 8 && seed % 4 === 1, ...(n >= 11 ? { lancelot: "rule2" as const } : {}) }
+                const options = { plotCards: true, excalibur: seed % 2 === 0, ladyOfTheLake: seed % 3 === 0 ? "loyalty" as const : false, ambush: n >= 8 && seed % 4 === 1, ...(n >= 11 && seed % 2 === 1 ? { lancelot: "rule2" as const } : {}) }
                 const { state, used: inGame } = playOut(createRule(n, options), n * 100 + seed)
                 inGame.forEach(card => used.add(card))
                 reasons.add(state.result!.reason)

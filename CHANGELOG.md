@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.0](https://github.com/avalon-app/core/compare/v2.7.0...v2.8.0) (2026-12-25)
+
+
+### Features
+
+* count only rejected teams in the proposal limit ([#35](https://github.com/avalon-app/core/issues/35)) ([70f0304](https://github.com/avalon-app/core/commit/70f0304a27c1cb067f408858a6f06636491b403b))
+
 ## [2.7.0](https://github.com/avalon-app/core/compare/v2.6.1...v2.7.0) (2026-12-18)
 
 

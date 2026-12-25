@@ -51,10 +51,16 @@ export type QuestConfig = {
  *
  * - `scope: "quest"`: per quest — the classic rule is 5 (the 5th rejected proposal in a quest makes evil win).
  * - `scope: "game"`: across the whole game.
+ *
+ * `count` says what adds up: every proposal (`"proposals"`, the default) or only the rejected ones (`"rejections"`,
+ * teams turned down by The King Returns included). It only matters with `scope: "game"`: within a quest every proposal
+ * but the last one was rejected anyway. `{ scope: "game", max: 5, count: "rejections" }` makes evil win with the 5th
+ * rejection of the game, however many teams were approved.
  */
 export type TeamProposalLimit = {
     readonly scope: "quest" | "game"
     readonly max: number
+    readonly count?: "proposals" | "rejections"
 }
 
 /**
@@ -286,6 +292,9 @@ export const validateRule = (rule: Rule): void => {
     })
     if (!teamProposalLimit || !["quest", "game"].includes(teamProposalLimit.scope) || !Number.isInteger(teamProposalLimit.max) || teamProposalLimit.max < 1) {
         invalid("teamProposalLimit", "teamProposalLimit needs scope \"quest\" or \"game\" and a positive integer max", { teamProposalLimit })
+    }
+    if (teamProposalLimit.count !== undefined && !["proposals", "rejections"].includes(teamProposalLimit.count)) {
+        invalid("teamProposalLimit", "teamProposalLimit.count must be \"proposals\" or \"rejections\"", { teamProposalLimit })
     }
     if (rule.lancelot !== undefined) {
         if (!LANCELOT_VARIANTS.includes(rule.lancelot)) {

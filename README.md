@@ -177,7 +177,7 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `quests` | 5 × `{ teamSize, failsRequired }`. With `ambush`, the game's quests (`state.quests[i].teamSize`) take one more member than this. |
 | `ambush` | Optional; `true` turns on the ambush. `validateRule` rejects it below 8 players (`details.reason` `"ambushPlayerCount"`). |
 | `plotCards` | Optional; `true` turns on the plot cards. `validateRule` rejects it below 5 players (`details.reason` `"plotCardsPlayerCount"`). |
-| `teamProposalLimit` | `{ scope: "quest", max: 5 }` is the classic rule: the 5th rejected team in a quest makes evil win. `scope: "game"` counts proposals across the whole game. |
+| `teamProposalLimit` | `{ scope: "quest", max: 5 }` is the classic rule: the 5th rejected team in a quest makes evil win. `scope: "game"` counts proposals across the whole game, approved ones included; add `count: "rejections"` to count only the rejected ones. |
 | `visibility` | What characters learn about each other at the start (see below). |
 
 ### Lancelot Variants

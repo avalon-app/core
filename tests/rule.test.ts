@@ -143,6 +143,7 @@ describe("validateRule", () => {
         ["excaliburTeamSize", { ...base, excalibur: true, quests: base.quests.map(q => ({ ...q, teamSize: 1 })) }],
         ["teamProposalLimit", { ...base, teamProposalLimit: { scope: "quest", max: 0 } }],
         ["teamProposalLimit", { ...base, teamProposalLimit: { scope: "round" as never, max: 5 } }],
+        ["teamProposalLimit", { ...base, teamProposalLimit: { scope: "game", max: 5, count: "approvals" as never } }],
         ["lancelotCharacters", { ...base, lancelot: "rule1" }],
         ["unknownLancelotVariant", { ...createRule(7, { lancelot: "rule1" }), lancelot: "rule9" as never }],
         ["visibilityId", { ...base, visibility: [...base.visibility, base.visibility[0]] }],

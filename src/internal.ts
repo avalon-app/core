@@ -49,11 +49,10 @@ export const previousSeat = (seat: number, numberOfPlayers: number) => (seat + n
  * Whether no further team may be proposed for the given quest.
  */
 export const isTeamProposalLimitReached = (state: GameState, questIndex: number) => {
-    const { scope, max } = state.rule.teamProposalLimit
-    const proposals = scope === "quest"
-        ? state.quests[questIndex].teams.length
-        : state.quests.reduce((total, quest) => total + quest.teams.length, 0)
-    return proposals >= max
+    const { scope, max, count } = state.rule.teamProposalLimit
+    const quests = scope === "quest" ? [state.quests[questIndex]] : state.quests
+    const teams = quests.flatMap(quest => quest.teams)
+    return (count === "rejections" ? teams.filter(team => team.approved === false) : teams).length >= max
 }
 
 const revealLancelotCard = (draft: DraftState) => {

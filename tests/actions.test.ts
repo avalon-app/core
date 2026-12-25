@@ -128,6 +128,31 @@ describe("voteTeam", () => {
         expect(state.quests[2].status).toBe("pending")
     })
 
+    it("counts only rejections across the game with count \"rejections\"", () => {
+        const rule: Rule = { ...createRule(5), teamProposalLimit: { scope: "game", max: 3, count: "rejections" } }
+        // Two quests, one rejection each: 4 proposals already, but only 2 rejections.
+        let state = runQuest(rejectTeam(setup(rule), [0, 1]), [0, 1])
+        state = runQuest(rejectTeam(state, [0, 1, 2]), [0, 1, 2])
+        expect(state.stage).toBe("teamBuilding")
+        expect(state.quests[2].status).toBe("active")
+        state = rejectTeam(state, [0, 1])
+        expect(state.result).toEqual({ winner: "evil", reason: "teamProposalLimitReached" })
+    })
+
+    it("does not end the game between quests when only rejections count", () => {
+        const rule: Rule = { ...createRule(5), teamProposalLimit: { scope: "game", max: 1, count: "rejections" } }
+        const state = runQuest(runQuest(setup(rule), [0, 1]), [0, 1, 2])
+        expect(state.stage).toBe("teamBuilding")
+        expect(rejectTeam(state, [0, 1]).result).toEqual({ winner: "evil", reason: "teamProposalLimitReached" })
+    })
+
+    it("treats count \"rejections\" like the classic rule within a quest", () => {
+        const rule: Rule = { ...createRule(5), teamProposalLimit: { scope: "quest", max: 2, count: "rejections" } }
+        const state = rejectTeam(runQuest(rejectTeam(setup(rule), [0, 1]), [0, 1]), [0, 1, 2])
+        expect(state.stage).toBe("teamBuilding")
+        expect(rejectTeam(state, [0, 1, 2]).result).toEqual({ winner: "evil", reason: "teamProposalLimitReached" })
+    })
+
     it("validates the voter and the vote", () => {
         const state = propose(five(), [0, 1])
         expectAvalonError(() => applyAction(state, { type: "voteTeam", player: 5, approve: true }), "INVALID_PLAYER")

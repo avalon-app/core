@@ -177,7 +177,7 @@ const rule = { ...createRule(8), teamProposalLimit: { scope: "game", max: 15 } }
 | `quests` | 5 个 `{ teamSize, failsRequired }`。开了 `ambush` 时，对局里的任务（`state.quests[i].teamSize`）比这里多一人。 |
 | `ambush` | 可选；`true` 开启设伏。不到 8 人时 `validateRule` 拒绝（`details.reason` 为 `"ambushPlayerCount"`）。 |
 | `plotCards` | 可选；`true` 开启剧情牌。不到 5 人时 `validateRule` 拒绝（`details.reason` 为 `"plotCardsPlayerCount"`）。 |
-| `teamProposalLimit` | `{ scope: "quest", max: 5 }` 为经典规则：同一任务中第 5 次组队被否决则坏人胜。`scope: "game"` 按整局累计组队次数。 |
+| `teamProposalLimit` | `{ scope: "quest", max: 5 }` 为经典规则：同一任务中第 5 次组队被否决则坏人胜。`scope: "game"` 按整局累计组队次数，通过的也算；加上 `count: "rejections"` 只数被否决的。 |
 | `visibility` | 开局时各角色能看到谁（见下文）。 |
 
 ### 兰斯洛特变体
